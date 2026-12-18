@@ -11,7 +11,7 @@ export function mount(stage,api) {
   const canvas=document.createElement('canvas');
   canvas.className='free-view';
   canvas.tabIndex=0;
-  canvas.setAttribute('aria-label','自由漫游。拖动环顾，WASD 移动，Q 降 E 升，回车近看正前方作品，R 回入口。');
+  canvas.setAttribute('aria-label','自由漫游。按 H 或点击空白进入 FPS，移动鼠标环顾，WASD 行走，Q 降 E 升，回车近看正前方作品，R 回入口。');
   stage.append(canvas);
   const gl=canvas.getContext('webgl2',{alpha:false,antialias:true});
   if (!gl) {
@@ -87,6 +87,27 @@ export function mount(stage,api) {
     const u=((x-b.left)*2/b.width-1)/v.lens[0], t=(1-(y-b.top)*2/b.height)/v.lens[1];
     return world.pick(v.eye,v.forward.map((d,i)=>d+u*v.right[i]+t*v.up[i]));
   }
+  // Metres per second. Ease into a walk but brake quickly: no head bob, roll,
+  // momentum on the mouse, or long glide after the user releases a key.
+  const speed=[0,0,0];
+  let wheel=0;
+  function walk(dt,down) {
+    const x=down('d')-down('a')+stick[0];
+    const z=down('w')-down('s')+down('arrowup')-down('arrowdown')+stick[1];
+    const pace=(held.has('shift') ? 3.6 : 1.75)/Math.max(1,Math.hypot(x,z));
+    const target=[x*pace,z*pace,1.2*(lift+down('e')-down('q'))];
+    for (let i=0;i<3;i++) {
+      const braking=speed[i]*target[i]<=0 || Math.abs(target[i])<Math.abs(speed[i]);
+      speed[i]+=(target[i]-speed[i])*(1-Math.exp(-dt/(braking ? .033 : .075)));
+      if (!target[i] && Math.abs(speed[i])<.012) speed[i]=0;
+    }
+    if (z) wheel=0;
+    const scroll=clamp(wheel*(1-Math.exp(-dt/.085)),-2*dt,2*dt);
+    wheel-=scroll;
+    if (Math.abs(wheel)<.001) wheel=0;
+    pose[3]+=(down('arrowright')-down('arrowleft'))*dt*1.35;
+    translate(speed[0]*dt,speed[1]*dt+scroll,speed[2]*dt);
+  }
   function request() { if (!frame) frame=requestAnimationFrame(draw); }
   function draw(time) {
     frame=0;
@@ -98,26 +119,21 @@ export function mount(stage,api) {
       const blend=t*t*(3-2*t);
       pose=tween.from.map((p,i)=>p+blend*tween.delta[i]);
       if (t===1) tween=null;
-    } else if (!before) {
-      const distance=dt*(held.has('shift')?5:2.65);
-      const x=down('d')-down('a')+stick[0];
-      const z=down('w')-down('s')+down('arrowup')-down('arrowdown')+stick[1];
-      const amount=distance/Math.max(1,Math.hypot(x,z));
-      pose[3]+=(down('arrowright')-down('arrowleft'))*dt*1.8;
-      translate(x*amount,z*amount,(lift+down('e')-down('q'))*dt*1.65);
-    }
+    } else if (!before) walk(dt,down);
     world.render(view()); drawMap();
-    if (tween || held.size || stick[0] || stick[1] || lift) request(); else last=0;
+    if (tween || held.size || stick[0] || stick[1] || lift || wheel || speed.some(Boolean)) request(); else last=0;
   }
   function travel(to,duration=620) {
     const delta=to.map((v,i)=>v-pose[i]);
     delta[3]=deltaAngle(delta[3]);
     // Do not fly through partitions when selecting a different work across the museum.
     const unobstructed=Array.from({length:32},(_,i)=>pose.map((v,j)=>v+delta[j]*(i+1)/32)).every(p=>!blocked(...p));
-    if (!unobstructed || reduced.matches) {
+    const distance=Math.hypot(...delta.slice(0,3));
+    // Avoid rapid sweeps across the whole hall or spinning through a half turn.
+    if (!unobstructed || reduced.matches || distance>8 || Math.abs(delta[3])>1.55) {
       tween=null; pose=to;
       if (!reduced.matches) canvas.animate([{opacity:.34},{opacity:1}],{duration:260});
-    } else tween={from:pose.slice(),delta,start:performance.now(),duration};
+    } else tween={from:pose.slice(),delta,start:performance.now(),duration:Math.max(duration,distance*132)};
     request();
   }
   function approach(item) {
@@ -139,8 +155,22 @@ export function mount(stage,api) {
     world.focus(null); travel(before,510); before=null;
   }
   function reset() { stop(); tween=null; pose=world.initial.slice(); request(); }
-  function stop() { held.clear(); stick=[0,0]; lift=0; drag=null; canvas.classList.remove('grabbing'); }
+  function stop() {
+    held.clear(); speed.fill(0); wheel=0; stick=[0,0]; lift=0; drag=null;
+    canvas.classList.remove('grabbing');
+  }
   function busy() { return before || document.querySelector('dialog[open]'); }
+  function look(dx,dy) {
+    if (busy() || tween || (!dx && !dy)) return;
+    pose[3]+=dx*.0022;
+    pose[4]=clamp(pose[4]-dy*.0022,-1.44,1.44);
+    request();
+  }
+  function inspectCenter() {
+    const v=view();
+    const art=world.pick(v.eye,v.forward);
+    if (art) api.open(art.item);
+  }
   on(window,'blur',stop);
   on(document,'visibilitychange',stop);
   on(document,'keydown',e=>{
@@ -148,21 +178,23 @@ export function mount(stage,api) {
     const key=e.key.toLowerCase();
     if (key==='r') {reset();return;}
     if (key==='enter' && !e.target.closest('button,a,select,input')) {
-      const art=world.pick(view().eye,view().forward);
-      if (art) api.open(art.item);
+      inspectCenter();
       return;
     }
     if (!walkKeys.includes(key)) return;
     e.preventDefault(); held.add(key); tween=null; request();
   });
   on(document,'keyup',e=>held.delete(e.key.toLowerCase()));
+  const viewport=stage.parentElement;
+  const handsFree=e=>e.pointerType!=='touch' && viewport.classList.contains('mouse-look');
   on(canvas,'pointerdown',e=>{
-    if (e.button!==0 || drag || busy()) return;
+    if (e.button!==0 || drag || busy() || e.pointerType==='mouse') return;
     canvas.focus({preventScroll:true});
     canvas.setPointerCapture(e.pointerId);
     drag={id:e.pointerId,x:e.clientX,y:e.clientY,yaw:pose[3],pitch:pose[4],moved:false};
   });
   on(canvas,'pointermove',e=>{
+    if (handsFree(e)) return;
     if (!drag) {
       if (e.pointerType==='mouse' && !before) canvas.classList.toggle('aim',!!hit(e.clientX,e.clientY));
       return;
@@ -184,16 +216,20 @@ export function mount(stage,api) {
     drag=null; canvas.classList.remove('grabbing');
   });
   on(canvas,'click',e=>{
-    if (!tapped || busy()) return;
+    if (handsFree(e) || busy() || (!tapped && e.pointerType!=='mouse')) return;
     tapped=false;
+    e.stopPropagation(); // The click entering FPS must not also pick the centre artwork.
     const art=hit(e.clientX,e.clientY);
     if (art) api.open(art.item);
+    else if (e.pointerType==='mouse') api.enterFPS();
   });
   on(canvas,'pointercancel',stop);
-  on(canvas,'wheel',e=>{
+  on(viewport,'wheel',e=>{
     if (e.ctrlKey || busy()) return;
-    e.stopPropagation(); e.preventDefault(); tween=null;
-    translate(0,clamp(-e.deltaY*(e.deltaMode===1 ? .1 : .005),-1,1),0); request();
+    e.preventDefault(); tween=null;
+    const delta=-e.deltaY*(e.deltaMode===1 ? .08 : .0024);
+    if (delta*wheel<0) wheel=0;
+    wheel=clamp(wheel+delta,-.5,.5); request();
   });
   const pad=document.createElement('div'); pad.className='free-pad';
   pad.innerHTML='<div class="free-stick" aria-label="拖动行走"><i></i></div><div class="free-height"><button aria-label="升高机位">＋</button><button aria-label="降低机位">−</button></div>';
@@ -223,7 +259,7 @@ export function mount(stage,api) {
     request();
   });
   observer.observe(stage);
-  return {approach,leave,reset,stop,move:direction=>{pose[3]+=direction*.32;request();},
+  return {approach,leave,reset,stop,look,inspectCenter,move:direction=>{pose[3]+=direction*.32;request();},
     destroy(){ events.abort(); observer.disconnect();cancelAnimationFrame(frame);world.destroy();
       gl.getExtension('WEBGL_lose_context')?.loseContext();stage.replaceChildren(); },
   };

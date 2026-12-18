@@ -24,6 +24,49 @@ def frames(page, count=3):
     })''', count)
 
 
+def check_fps(page, style, initial):
+    room = page.locator('#room')
+    page.mouse.move(720,450)
+    page.keyboard.down('h')
+    page.keyboard.down('h')  # key repeat must not flip the mode back
+    page.keyboard.up('h')
+    page.wait_for_function('document.pointerLockElement === document.querySelector("#room")')
+    expect(page.locator('.walk-head')).to_be_hidden()
+    # No button is held. Check both axes, then line up a real painting at centre.
+    page.mouse.move(770,415); frames(page)
+    turned = page.evaluate(CAMERA)
+    assert turned[3] > initial[3] and turned[4] > initial[4]
+    page.mouse.move(882 if style=='atrium' else 736,450); frames(page)
+    aim = page.evaluate(CAMERA)
+    page.mouse.down(); page.mouse.up()
+    expect(page.locator('#closeup')).to_be_visible()
+    page.wait_for_function('document.pointerLockElement === null')
+    frames(page); near = page.evaluate(CAMERA)
+    page.mouse.move(620,470); frames(page)
+    assert page.evaluate(CAMERA) == near and near[:3] != aim[:3]
+    page.keyboard.press('Escape')
+    page.wait_for_function('document.pointerLockElement === document.querySelector("#room")')
+    frames(page)
+    assert page.evaluate(CAMERA) == aim
+    page.keyboard.press('r'); frames(page)
+    page.mouse.wheel(0,-120); frames(page,6)
+    assert 0 < initial[2]-page.evaluate(CAMERA)[2] < .30
+    page.keyboard.press('h')
+    page.wait_for_function('document.pointerLockElement === null')
+    expect(page.locator('.walk-head')).to_be_visible()
+    page.keyboard.press('r'); frames(page)
+    page.mouse.move(760,430); frames(page)
+    assert page.evaluate(CAMERA) == initial
+    page.mouse.click(720,630)  # blank floor, not a painting
+    page.wait_for_function('document.pointerLockElement === document.querySelector("#room")')
+    expect(room).to_have_class('mouse-look locked')
+    page.evaluate('document.exitPointerLock()')
+    expect(page.locator('.walk-head')).to_be_visible()
+    expect(page.locator('#closeup')).to_be_hidden()
+    page.keyboard.press('r'); frames(page)
+    print('PASS',style,'H, relative mouse, centre picking, resume, wheel, floor click and unlock',flush=True)
+
+
 def visit(browser, url, w, h, out):
     touch = w < 600
     page = browser.new_page(viewport={'width':w,'height':h},has_touch=touch,reduced_motion='reduce')
@@ -53,10 +96,8 @@ def visit(browser, url, w, h, out):
             assert page.evaluate(CAMERA)[2] < initial[2]
             page.keyboard.down('e'); frames(page,5); page.keyboard.up('e')
             assert page.evaluate(CAMERA)[1] > initial[1]
-            page.mouse.move(w/2,h/2); page.mouse.down(); page.mouse.move(w/2-140,h/2+45); page.mouse.up()
-            frames(page)
-            assert page.evaluate(CAMERA)[3:] != initial[3:]
-            page.keyboard.press('r')
+            page.keyboard.press('r'); frames(page)
+            check_fps(page,style,initial)
         frames(page)
         assert page.evaluate(CAMERA) == initial
         # An exposed painting on the front wall, selected by ray intersection.
@@ -78,15 +119,31 @@ def visit(browser, url, w, h, out):
         assert page.evaluate(CAMERA) == initial
         if not touch and style == 'atrium':
             # Walk on axis through both openings. A solid side wall must stop movement.
-            page.evaluate('''()=>{const el=document.querySelector('.free-view');
-              for(let i=0;i<24;i++) el.dispatchEvent(new WheelEvent('wheel',{deltaY:-300}));}''')
-            frames(page)
-            assert page.evaluate(CAMERA)[2] < -16
+            page.keyboard.down('Shift'); page.keyboard.down('w')
+            page.evaluate('''async () => {
+                const read = '''+CAMERA+''';
+                const start = performance.now();
+                while(read()[2] >= -16) {
+                    if (performance.now()-start > 25000) throw Error('Blocked before second doorway');
+                    await new Promise(requestAnimationFrame);
+                }
+            }''')
+            page.keyboard.up('w'); page.keyboard.up('Shift')
+            after = page.evaluate(CAMERA)[2]
+            frames(page,25)
+            assert 0 <= after-page.evaluate(CAMERA)[2] < .15
             page.keyboard.press('r'); frames(page)
-            page.mouse.move(w/2,h/2); page.mouse.down(); page.mouse.move(10,h/2); page.mouse.up()
-            page.evaluate('''()=>{for(let i=0;i<10;i++) document.querySelector('.free-view').dispatchEvent(new WheelEvent('wheel',{deltaY:-300}));}''')
-            frames(page)
-            assert 5 < page.evaluate(CAMERA)[0] < 5.4
+            page.keyboard.down('d')
+            page.evaluate('''async () => {
+                const read = '''+CAMERA+''';
+                const start = performance.now();
+                while(read()[0] <= 5.1) {
+                    if (performance.now()-start > 18000) throw Error('Could not reach side wall');
+                    await new Promise(requestAnimationFrame);
+                }
+            }''')
+            frames(page,12); page.keyboard.up('d')
+            assert 5.1 < page.evaluate(CAMERA)[0] < 5.4
         page.locator('#next').click()
         expect(view).to_have_attribute('data-loaded','1')
         expect(page.locator('#room')).to_have_attribute('data-room','2')

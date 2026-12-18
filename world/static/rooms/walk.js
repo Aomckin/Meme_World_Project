@@ -5,7 +5,7 @@ import { mount as free } from './free.js';
 
 const styles = {rouge, salon, light, atrium: free, heritage: free};
 const $ = selector => document.querySelector(selector);
-const stage = $('#room'), guide = $('#guide'), detail = $('#closeup');
+const stage = $('#room'), guide = $('#guide'), detail = $('#closeup'), restore = $('#restore');
 const motion = matchMedia('(prefers-reduced-motion: reduce)');
 const works = JSON.parse($('#works').textContent).map((item, index) => ({...item, index}));
 const pad = value => String(value).padStart(2, '0');
@@ -33,6 +33,7 @@ function show() {
   scene = styles[style](frame, {
     style, room, total:total(), items:works.slice(start, start + capacity), scale:scale / 100,
     open:inspect, next:() => travel(1, true), prev:() => travel(-1), active:()=>active,
+    enterFPS:()=>quiet(true),
   });
   stage.dataset.style = style;
   stage.dataset.room = room;
@@ -43,8 +44,9 @@ function show() {
   const isFree = freeMode();
   $('#capacity').parentElement.hidden = isFree;
   $('#reset').hidden = !isFree;
-  $('#guide p').textContent = isFree ? '每馆最多 30 件。拖动环顾，WASD 或左下摇杆行走，滚轮前后移动，Q 降 E 升，Shift 加速，R 回入口。点画靠近，再点或按 Esc 退后。按 H 隐去界面。' : basicGuide;
-  $('.walk-tip').textContent = isFree ? 'WASD 行走　·　拖动环顾　·　Q 降 E 升　·　点画靠近' : basicTip;
+  $('#guide p').textContent = isFree ? '单击空白或按 H 进入 FPS 模式，移动鼠标转头。用中心点对准画作，单击靠近。近看时再点或按 Esc 退后。按 H 或 Esc 释放鼠标。WASD 行走，滚轮前后移动，Q 降 E 升，Shift 加速，R 回入口。触屏可滑动环顾、摇杆移动。' : basicGuide;
+  $('.walk-tip').textContent = isFree ? '点击空白或按 H 进入 FPS　·　WASD 行走　·　点画靠近' : basicTip;
+  $('#quiet').title = isFree ? 'FPS 鼠标环顾 · H' : '隐去控件 · H';
   const unit = isFree ? '馆' : '厅';
   for (const [id,dir] of [['left','左'],['right','右']]) {
     const btn = $('#'+id);
@@ -125,6 +127,7 @@ function inspect(item) {
   link.hidden = !item.detail;
   if (item.detail) link.href = item.detail;
   detail.hidden = false;
+  if (mouseLook) syncMouse();
   detail.setAttribute('aria-label', `近看：${item.title}`);
   $('#before').hidden = $('#after').hidden = works.length < 2;
   $('#close').focus({preventScroll:true});
@@ -152,6 +155,7 @@ function leave() {
     zoom=null;
   }
   scene.leave();
+  if (mouseLook) syncMouse();
 }
 $('#before').onclick = () => step(-1);
 $('#after').onclick = () => step(1);
@@ -191,11 +195,44 @@ $('#left').onclick = () => scene.move(-1);
 $('#right').onclick = () => scene.move(1);
 $('#next').onclick = () => travel(1);
 $('#previous').onclick = () => travel(-1);
-function quiet() {
-  for (const bar of document.querySelectorAll('.walk-hud')) bar.hidden = !bar.hidden;
-  $('#restore').hidden = !$('#restore').hidden;
+// Lock the persistent viewport, not a canvas replaced on every PageDown.
+// Without pointer-lock permission, relative movement still works inside the window.
+let mouseLook = false;
+function syncMouse() {
+  const enabled = mouseLook && detail.hidden;
+  stage.classList.toggle('mouse-look',enabled);
+  if (!enabled) {
+    stage.classList.remove('locked');
+    if (document.pointerLockElement === stage) document.exitPointerLock();
+    return;
+  }
+  if (stage.requestPointerLock && document.pointerLockElement !== stage) {
+    stage.requestPointerLock()?.catch(error => console.warn('鼠标未锁定，仅在展馆窗口内环顾：',error.name));
+  }
 }
-$('#quiet').onclick = $('#restore').onclick = quiet;
+function quiet(hide, mouse = true) {
+  if (hide === !restore.hidden || (hide && (transition || guide.open || !detail.hidden))) return;
+  for (const bar of document.querySelectorAll('.walk-hud')) bar.hidden = hide;
+  restore.hidden = !hide;
+  mouseLook = hide && mouse && !!scene.look;
+  scene.stop?.();
+  syncMouse();
+}
+$('#quiet').onclick = e => quiet(true,e.pointerType !== 'touch');
+restore.onclick = () => quiet(false);
+document.addEventListener('pointerlockchange', () => {
+  if (document.pointerLockElement === stage) {
+    if (mouseLook && detail.hidden) stage.classList.add('locked');
+    else document.exitPointerLock();
+  } else if (stage.classList.contains('locked')) quiet(false);
+});
+window.addEventListener('blur', () => { if (mouseLook) quiet(false); });
+stage.addEventListener('mousemove', e => {
+  if (mouseLook && detail.hidden && !transition) scene.look?.(e.movementX,e.movementY);
+});
+stage.addEventListener('click', e => {
+  if (mouseLook && detail.hidden && !transition && e.pointerType !== 'touch') scene.inspectCenter?.();
+});
 const full = $('#fullscreen');
 full.hidden = !document.fullscreenEnabled;
 full.onclick = async () => {
@@ -222,7 +259,8 @@ document.addEventListener('keydown', event => {
     const delta = key === 'arrowleft' ? -1 : 1;
     if (!detail.hidden) step(delta); else if (!freeMode()) scene.move(delta);
   } else if (detail.hidden) {
-    if (key === 'h' || (key === 'escape' && !$('#restore').hidden)) quiet();
+    if (key === 'h' && !event.repeat) quiet(restore.hidden);
+    if (key === 'escape' && !restore.hidden) quiet(false);
     if (key === 'f' && !full.hidden) full.click();
     if (key === 'pagedown') travel(1);
     if (key === 'pageup') travel(-1);
