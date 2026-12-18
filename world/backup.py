@@ -34,8 +34,10 @@ def _check_world(db: sqlite3.Connection) -> None:
     columns = "SELECT m.name, p.name FROM sqlite_schema m, pragma_table_info(m.name) p WHERE m.type='table'"
     with closing(sqlite3.connect(":memory:")) as reference:
         reference.executescript(SCHEMA)
-        if set(reference.execute(columns)) != set(db.execute(columns)):
-            raise ValueError("不是当前版本的 World 数据库")
+        current = set(reference.execute(columns))
+        legacy = {row for row in current if row[0] != 'museum_profiles'}
+        if set(db.execute(columns)) not in (current, legacy):
+            raise ValueError("不是兼容的 World 数据库")
     if db.execute("PRAGMA integrity_check").fetchall() != [("ok",)] or db.execute("PRAGMA foreign_key_check").fetchone():
         raise ValueError("World 数据库完整性检查失败")
 

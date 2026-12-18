@@ -15,6 +15,7 @@
       <nav aria-label="主导航">
         <a href="/" {% if request.url.path == '/' or request.url.path.startswith('/exhibitions/') %}aria-current="page"{% endif %}>展览目录</a>
         {% if user %}
+        <a href="/museums/{{ user.museum_id }}" {% if request.url.path.startswith('/museums/') %}aria-current="page"{% endif %}>我的展馆</a>
         <a href="/collection" {% if request.url.path.startswith('/collection') %}aria-current="page"{% endif %}>我的收藏</a>
         <a href="/studio" {% if request.url.path.startswith('/studio') %}aria-current="page"{% endif %}>策展室</a>
         {% endif %}
@@ -22,7 +23,7 @@
       {% if user %}
       <form action="/logout" method="post" class="account"><span>{{ user.name }}</span><button type="submit" class="text-button">退出</button></form>
       {% else %}
-      <a class="button small account" href="/login">登录馆藏帐号</a>
+      <a class="button small account" href="/login">登录馆藏账号</a>
       {% endif %}
     </div>
   </header>

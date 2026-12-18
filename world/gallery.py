@@ -18,8 +18,9 @@ def entries(db: sqlite3.Connection, user_id: int) -> list[sqlite3.Row]:
 def exhibition(db: sqlite3.Connection, exhibition_id: int) -> sqlite3.Row | None:
     return db.execute(
         """
-        SELECT x.*, m.name AS museum, m.owner_id, u.name AS curator
+        SELECT x.*, m.name AS museum, m.owner_id, u.name AS curator, p.is_public AS museum_public
         FROM exhibitions x JOIN museums m ON m.id = x.museum_id
+        LEFT JOIN museum_profiles p ON p.museum_id = m.id
         JOIN users u ON u.id = m.owner_id
         WHERE x.id = ?
         """,
@@ -59,16 +60,19 @@ def artifact(db: sqlite3.Connection, artifact_id: int, viewer: int | None) -> sq
     ).fetchone()
 
 
-def directory(db: sqlite3.Connection) -> list[sqlite3.Row]:
+def directory(db: sqlite3.Connection, museum_id: int | None = None) -> list[sqlite3.Row]:
     return db.execute(
         """
         SELECT x.id, x.title, x.introduction, m.name AS museum, u.name AS curator,
+            m.id AS museum_id, p.is_public AS museum_public,
             (SELECT a.id FROM exhibits e
              JOIN collection_entries c ON c.id = e.entry_id AND c.user_id = m.owner_id
              JOIN artifacts a ON a.id = c.artifact_id AND a.is_public = 1
              WHERE e.exhibition_id = x.id ORDER BY e.position, e.id LIMIT 1) AS cover
         FROM exhibitions x JOIN museums m ON m.id = x.museum_id
         JOIN users u ON u.id = m.owner_id
-        WHERE x.is_public = 1 ORDER BY x.id DESC
-        """
+        LEFT JOIN museum_profiles p ON p.museum_id = m.id
+        WHERE x.is_public = 1 AND (? IS NULL OR m.id = ?) ORDER BY x.id DESC
+        """,
+        (museum_id, museum_id),
     ).fetchall()

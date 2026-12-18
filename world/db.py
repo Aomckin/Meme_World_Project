@@ -18,6 +18,11 @@ CREATE TABLE IF NOT EXISTS museums (
     owner_id INTEGER NOT NULL UNIQUE REFERENCES users(id),
     name TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS museum_profiles (
+    museum_id INTEGER PRIMARY KEY REFERENCES museums(id),
+    introduction TEXT NOT NULL DEFAULT '',
+    is_public INTEGER NOT NULL DEFAULT 0 CHECK (is_public IN (0, 1))
+);
 CREATE TABLE IF NOT EXISTS sessions (
     token_hash TEXT PRIMARY KEY,
     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -84,7 +89,19 @@ def session_hash(token: str) -> str:
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
 
+def create_member(db: sqlite3.Connection, username: str, password: str, name: str, museum: str) -> tuple[int, int]:
+    salt = secrets.token_hex(16)
+    user_id = db.execute(
+        'INSERT INTO users(username, name, salt, password_hash) VALUES (?, ?, ?, ?)',
+        (username, name, salt, password_hash(password, salt)),
+    ).lastrowid
+    museum_id = db.execute('INSERT INTO museums(owner_id, name) VALUES (?, ?)', (user_id, museum)).lastrowid
+    return user_id, museum_id
+
+
 def initialize(data: Path) -> None:
+    if (data / 'meme_vault.db').exists():
+        raise ValueError('World 不能使用 Vault 的数据目录，请单独设置 WORLD_DATA_DIR。')
     data.mkdir(parents=True, exist_ok=True)
     (data / "media").mkdir(exist_ok=True)
     with closing(connect(data / "world.db")) as db, db:
@@ -95,11 +112,4 @@ def initialize(data: Path) -> None:
         ):
             if db.execute("SELECT 1 FROM users WHERE username = ?", (username,)).fetchone():
                 continue
-            salt = secrets.token_hex(16)
-            cursor = db.execute(
-                "INSERT INTO users(username, name, salt, password_hash) VALUES (?, ?, ?, ?)",
-                (username, name, salt, password_hash(os.getenv(env, default), salt)),
-            )
-            db.execute(
-                "INSERT INTO museums(owner_id, name) VALUES (?, ?)", (cursor.lastrowid, museum)
-            )
+            create_member(db, username, os.getenv(env, default), name, museum)

@@ -1,0 +1,17 @@
+<section class="directory" aria-label="公开展览目录">
+  {% for show in shows %}
+  <article class="directory-show">
+    {% if show.cover %}
+    <a class="cover" href="/exhibitions/{{ show.id }}" aria-label="参观{{ show.title }}"><img src="/media/{{ show.cover }}/thumbnail" alt="" loading="lazy"></a>
+    {% endif %}
+    <div>
+      <p class="eyebrow">{% if show.museum_public %}<a href="/museums/{{ show.museum_id }}">{{ show.museum }}</a>{% else %}{{ show.museum }}{% endif %} · {{ show.curator }}</p>
+      <h2><a href="/exhibitions/{{ show.id }}">{{ show.title }}</a></h2>
+      <p class="preline">{{ show.introduction }}</p>
+      <a class="arrow-link" href="/exhibitions/{{ show.id }}">进入展厅 <span aria-hidden="true">→</span></a>
+    </div>
+  </article>
+  {% else %}
+  <p class="empty">目前还没有开放的展览。</p>
+  {% endfor %}
+</section>

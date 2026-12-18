@@ -1,5 +1,6 @@
 import hmac
 import os
+import re
 import secrets
 import sqlite3
 import time
@@ -14,7 +15,7 @@ from jinja2 import Environment, FileSystemLoader, select_autoescape
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from world import gallery
-from world.db import connect, initialize, password_hash, session_hash
+from world.db import connect, create_member, initialize, password_hash, session_hash
 from world.media import MAX_BYTES, MAX_UPLOADS, MediaError, paths, remove_image, save_image
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -179,7 +180,48 @@ def create_app(data_dir: Path | None = None) -> FastAPI:
 
     @app.get("/")
     def home(request: Request, db: DB, user: Viewer):
-        return page(request, "home", shows=gallery.directory(db))
+        museums = db.execute('''SELECT m.id, m.name FROM museums m JOIN museum_profiles p
+                                ON m.id=p.museum_id WHERE p.is_public=1 ORDER BY m.id DESC''').fetchall()
+        return page(request, 'home', shows=gallery.directory(db), museums=museums)
+
+    @app.get('/museums/{museum_id}')
+    def museum_page(request: Request, db: DB, user: Viewer, museum_id: int):
+        owner = user is not None and user['museum_id'] == museum_id
+        museum = db.execute('''SELECT m.id, m.name, u.name AS curator, p.is_public,
+                                     COALESCE(p.introduction, '') AS introduction
+                              FROM museums m JOIN users u ON u.id=m.owner_id
+                              LEFT JOIN museum_profiles p ON p.museum_id=m.id
+                              WHERE m.id=? AND (p.is_public=1 OR ?)''', (museum_id, owner)).fetchone()
+        if museum is None:
+            raise not_found()
+        return page(request, 'museum', museum=museum, owner=owner, shows=gallery.directory(db, museum_id))
+
+    @app.post('/museum/profile')
+    def save_museum(db: DB, user: User, name: Annotated[str, Form(max_length=60)],
+                    introduction: Annotated[str, Form(max_length=600)] = '', public: Annotated[bool, Form()] = False):
+        mid = user['museum_id']
+        db.execute('UPDATE museums SET name=? WHERE id=?', (required_text(name, '展馆名称'), mid))
+        db.execute('''INSERT INTO museum_profiles(museum_id, introduction, is_public) VALUES (?, ?, ?)
+                      ON CONFLICT(museum_id) DO UPDATE SET introduction=excluded.introduction,
+                      is_public=excluded.is_public''', (mid, introduction.strip(), public))
+        return go(f'/museums/{mid}')
+
+    @app.get('/register')
+    def register_page(request: Request):
+        return page(request, 'register')
+
+    @app.post('/register')
+    def register(request: Request, db: DB, username: Annotated[str, Form(max_length=32)],
+                 name: Annotated[str, Form(max_length=32)], password: Annotated[str, Form(max_length=200)]):
+        username = username.strip().lower()
+        name = name.strip()
+        if not re.fullmatch('[a-z0-9_]{3,32}', username) or not name or len(password.strip()) < 10:
+            return page(request, 'register', status=422, username=username, name=name,
+                        error='请输入 3–32 位英文、数字或下划线账号，填写昵称和至少 10 位密码。')
+        if db.execute('SELECT 1 FROM users WHERE username=?', (username,)).fetchone():
+            return page(request, 'register', status=409, username=username, name=name, error='账号已使用，换一个试试。')
+        uid, mid = create_member(db, username, password, name, name + '的展馆')
+        return sign_in(request, db, uid, f'/museums/{mid}')
 
     @app.get("/login")
     def login_page(request: Request, user: Viewer, artifact: int | None = None):
@@ -192,11 +234,14 @@ def create_app(data_dir: Path | None = None) -> FastAPI:
         password: Annotated[str, Form(max_length=200)],
         return_artifact: Annotated[int | None, Form(gt=0)] = None,
     ):
-        member = db.execute("SELECT * FROM users WHERE username = ?", (username.strip(),)).fetchone()
+        member = db.execute("SELECT * FROM users WHERE username = ?", (username.strip().lower(),)).fetchone()
         if not member or not hmac.compare_digest(
             password_hash(password, member["salt"]), member["password_hash"]
         ):
             return page(request, "login", status=401, error="账号或密码不正确。", return_artifact=return_artifact)
+        return sign_in(request, db, member['id'], f'/artifacts/{return_artifact}' if return_artifact else '/collection')
+
+    def sign_in(request: Request, db: sqlite3.Connection, user_id: int, destination: str):
         now = int(time.time())
         db.execute("DELETE FROM sessions WHERE expires_at <= ?", (now,))
         previous = request.cookies.get(COOKIE)
@@ -205,9 +250,9 @@ def create_app(data_dir: Path | None = None) -> FastAPI:
         token = secrets.token_urlsafe(32)
         db.execute(
             "INSERT INTO sessions VALUES (?, ?, ?)",
-            (session_hash(token), member["id"], now + SESSION_SECONDS),
+            (session_hash(token), user_id, now + SESSION_SECONDS),
         )
-        response = go(f"/artifacts/{return_artifact}" if return_artifact is not None else "/collection")
+        response = go(destination)
         response.set_cookie(COOKIE, token, max_age=SESSION_SECONDS, httponly=True, samesite="strict")
         return response
 

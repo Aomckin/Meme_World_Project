@@ -8,7 +8,7 @@
     {% if user and user.id == show.owner_id %}<a class="back gallery-edit" href="/studio/exhibitions/{{ show.id }}">返回策展室 →</a>{% endif %}
   </div>
   <header class="gallery-heading wrap">
-    <p class="eyebrow">{{ show.museum }} <span aria-hidden="true">/</span> {{ show.curator }} 策展</p>
+    <p class="eyebrow">{% if show.museum_public %}<a href="/museums/{{ show.museum_id }}">{{ show.museum }}</a>{% else %}{{ show.museum }}{% endif %} <span aria-hidden="true">/</span> {{ show.curator }} 策展</p>
     <h1>{{ show.title }}</h1>
     <div class="accent-rule"></div>
     <p class="intro preline">{{ show.introduction }}</p>

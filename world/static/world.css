@@ -165,6 +165,23 @@ input[type=file] { padding: .4rem; }
 .artifact-picture { display: grid; place-items: center; min-height: 280px; padding: 26px; background: radial-gradient(ellipse at 49% 24%, #fff7e1, #ded0b7); }
 .artifact-picture .picture-frame img { max-height: 64vh; }
 
+.museum-front { background: linear-gradient(120deg, #1e3028, #395446); color: #fff6e4; padding: clamp(24px, 6vw, 76px); text-align: center; outline: 1px solid #bca272; outline-offset: -10px; margin-bottom: 20px; }
+.museum-front .eyebrow { color: #e7cd99; }
+.museum-front h1 { margin: 14px 0; }
+.museum-front p { max-width: 650px; margin-inline: auto; }
+.museum-settings { margin-bottom: 26px; }
+summary { font-weight: 600; cursor: pointer; }
+.museum-settings form { margin-top: 16px; }
+.check { display: flex; align-items: center; gap: 8px; }
+input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--green); }
+.neighbors { display: flex; gap: 14px 24px; flex-wrap: wrap; margin-top: 30px; border-top: 1px solid var(--line); padding-top: 20px; }
+.neighbors a, .eyebrow, .show-list li { overflow-wrap: anywhere; }
+.nav .account span { max-width: 16ch; text-overflow: ellipsis; overflow: hidden; }
+@media (max-width: 970px) {
+  .nav { flex-wrap: wrap; padding-top: 14px; gap: 10px; }
+  .nav nav { order: 3; width: 100%; overflow-x: auto; }
+  .nav nav a { padding-block: 10px; }
+}
 @media (max-width: 800px) {
   .wrap { width: calc(100% - 45px); }
   .nav { gap: 21px; width: calc(100% - 37px); }
