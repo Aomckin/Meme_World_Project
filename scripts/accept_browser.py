@@ -109,6 +109,10 @@ def main():
         a.get_by_role("link", name="私人预览").click()
         expect(a.get_by_text("私人预览", exact=True)).to_be_visible()
         check_wall(a, 3)
+        a.get_by_role('link', name='入馆漫游').click()
+        expect(a.locator('#room [data-art]')).to_have_count(3)
+        assert b.request.get(URL + show + '/walk?preview=true').status == 404
+        assert b.request.get(URL + show + '/walk').status == 404
 
         goto(a, editor)
         with a.expect_navigation() as attempt:
@@ -128,6 +132,14 @@ def main():
         expect(b.get_by_role("heading", name=TITLE)).to_be_visible()
         check_wall(b, 3)
         b.screenshot(path=str(photos / "gallery-desktop.png"), full_page=True, animations="disabled")
+        b.get_by_role('link', name='入馆漫游').click()
+        expect(b.locator('#room [data-art]')).to_have_count(3)
+        b.locator('#room [data-art]').nth(1).click()
+        expect(b.locator('#closeup')).to_be_visible()
+        b.locator('#photo img').evaluate('img => img.decode()')
+        assert b.locator('#photo img').get_attribute('src').endswith('/original')
+        b.keyboard.press('Escape')
+        b.get_by_role('link', name='返回展览').click()
         b.get_by_role("link", name="查看展品：月球便利店").click()
         b.get_by_role("button", name="加入我的收藏").click()
         expect(b.get_by_role("link", name="已收藏 · 查看我的收藏")).to_be_visible()

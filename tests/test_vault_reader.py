@@ -34,6 +34,35 @@ def seed(root):
     return pictures
 
 
+def test_local_experiment_separate_from_vault_and_world(tmp_path):
+    from world.preview import sample_library, preview_app
+
+    vault, target = tmp_path / 'vault', tmp_path / 'private'
+    pictures = seed(vault)
+    before = {p:p.stat().st_mtime_ns for p in vault.rglob('*')}
+    sample_library(vault, target, 3)
+    with pytest.raises(FileExistsError):
+        sample_library(vault, target, 3)
+    assert before == {p:p.stat().st_mtime_ns for p in vault.rglob('*')}
+    app = preview_app(target)
+    prefix = app.state.entry
+    with TestClient(app, base_url='http://127.0.0.1') as client:
+        result = client.get(prefix + '/')
+        import json
+        assert result.status_code == 200
+        works = json.loads(result.text.split('id="works">', 1)[1].split('</script>', 1)[0])
+        assert [work['title'] for work in works] == ['藏品 001','藏品 002','藏品 003']
+        assert not any(text in str(works) for text in ('private-note','海边','蓝星','secret'))
+        assert result.headers['referrer-policy'] == 'no-referrer'
+        for route in ('/','/api/collection','/vault','/1.png','/visit/1.png',prefix+'/4.png',prefix+'/0.png'):
+            assert client.get(route).status_code == 404
+        for i in range(1, 4):
+            result = client.get(f'{prefix}/{i}.png')
+            assert result.content in pictures and 'no-store' in result.headers['cache-control']
+    assert prefix != preview_app(target).state.entry
+    assert not (target / 'world.db').exists()
+
+
 def test_multi_vault_and_read_only(tmp_path):
     root = tmp_path / 'fixture'
     expected = seed(root)

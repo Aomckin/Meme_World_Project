@@ -127,6 +127,35 @@ def test_gallery_roundtrip_and_independent_collection(clients):
     assert b.get(f"/media/{artifact}/thumbnail").status_code == 200
 
 
+def test_immersive_walk_uses_exhibition_permissions(clients):
+    a, b, _ = clients
+    entry = upload(a, '秘密展品')
+    show_id = create_show(a)
+    studio = f'/studio/exhibitions/{show_id}'
+    walk = f'/exhibitions/{show_id}/walk'
+    assert add(a, studio, entry).status_code == 303
+    artifact = entry['artifact_id']
+    src = f'/media/{artifact}/original'
+    assert src in a.get(walk + '?preview=true').text
+    assert b.get(walk).status_code == 404
+    assert b.get(walk + '?preview=true').status_code == 404
+    assert a.post(f"/collection/{entry['id']}/details", data={'note':'私密笔记','tags':'私密标签'}).status_code == 303
+    assert toggle(a, f"/collection/{entry['id']}", True).status_code == 303
+    assert toggle(a, studio, True).status_code == 303
+    shown = b.get(walk)
+    assert shown.status_code == 200 and src in shown.text
+    import json
+    works = json.loads(shown.text.split('id="works">', 1)[1].split('</script>', 1)[0])
+    assert works[0]['title'] == '秘密展品'
+    assert '私密笔记' not in str(works) and '私密标签' not in str(works)
+    assert 'no-store' in shown.headers['cache-control']
+    assert b.get(walk + '?preview=true').status_code == 404
+    assert toggle(a, f"/collection/{entry['id']}", False).status_code == 303
+    assert src not in b.get(walk).text and b.get(src).status_code == 404
+    assert toggle(a, studio, False).status_code == 303
+    assert b.get(walk).status_code == 404
+
+
 def test_private_reads_and_mutations_are_scoped_to_authenticated_user(clients):
     a, b, _ = clients
     entry = upload(a, "私密藏品")

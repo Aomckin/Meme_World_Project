@@ -5,6 +5,7 @@
   <div class="gallery-toolbar wrap">
     <a class="back" href="/">← 展览目录</a>
     {% if preview %}<span class="status">私人预览</span>{% endif %}
+    {% if wall %}<a class="button primary small" href="/exhibitions/{{ show.id }}/walk{% if preview %}?preview=true{% endif %}">入馆漫游 ↗</a>{% endif %}
     {% if user and user.id == show.owner_id %}<a class="back gallery-edit" href="/studio/exhibitions/{{ show.id }}">返回策展室 →</a>{% endif %}
   </div>
   <header class="gallery-heading wrap">

@@ -484,6 +484,22 @@ def create_app(data_dir: Path | None = None) -> FastAPI:
         show, wall, private = view_exhibition(exhibition_id, db, user, preview)
         return page(request, "gallery", show=show, wall=wall, preview=private)
 
+    @app.get('/exhibitions/{exhibition_id}/walk')
+    def walk(request: Request, db: DB, user: Viewer, exhibition_id: int, preview: bool = False):
+        show, wall, private = view_exhibition(exhibition_id, db, user, preview)
+        items = []
+        for exhibit in wall:
+            if not exhibit['can_read']:
+                continue
+            artifact = exhibit['artifact_id']
+            items.append(dict(title=exhibit['title'] or exhibit['artifact_title'], plaque=exhibit['plaque'],
+                              frame=exhibit['frame'], width=exhibit['width'], height=exhibit['height'],
+                              thumb=f'/media/{artifact}/thumbnail', original=f'/media/{artifact}/original',
+                              detail=f'/artifacts/{artifact}'))
+        back = f'/exhibitions/{exhibition_id}' + ('?preview=true' if private else '')
+        return page(request, 'walk', title=show['title'], subtitle='私人预览' if private else show['museum'],
+                    items=items, back=back)
+
     @app.get("/api/exhibitions/{exhibition_id}")
     def exhibition_api(exhibition_id: int, db: DB, user: Viewer):
         show, wall, preview = view_exhibition(exhibition_id, db, user)
