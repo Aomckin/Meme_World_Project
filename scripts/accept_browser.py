@@ -48,7 +48,7 @@ def check_wall(page, expected_count):
 
 
 def main():
-    photos = ROOT / "acceptance"
+    photos = ROOT / '.runtime' / 'acceptance'
     art = build(ROOT / ".runtime/demo-originals")
     photos.mkdir(exist_ok=True)
     with sync_playwright() as playwright:
@@ -96,7 +96,7 @@ def main():
 
         for i in (1, 0, 2):
             title, display_title, plaque, frame = WORKS[i]
-            a.get_by_label("选择藏品").select_option(str(uploaded[title]["id"]))
+            a.get_by_label(f"选择 {title}", exact=True).check()
             a.get_by_role("button", name="挂上墙").click()
             exhibit = a.locator(".studio-exhibit").filter(has=a.get_by_role("heading", name=title, exact=False))
             exhibit.get_by_label("展示标题").fill(display_title)
@@ -146,7 +146,7 @@ def main():
         check_wall(b, 2)
         assert b.request.get(URL + private_media + "/original").ok
         goto(a, editor)
-        a.get_by_label("选择藏品").select_option(str(lunar["id"]))
+        a.get_by_label('选择 月球便利店', exact=True).check()
         a.get_by_role("button", name="挂上墙").click()
         exhibit = a.locator(".studio-exhibit").filter(has=a.get_by_role("heading", name="月球便利店", exact=False))
         exhibit.get_by_label("铭牌文字").fill(WORKS[0][2])
@@ -176,6 +176,38 @@ def main():
         goto(narrow, show)
         check_wall(narrow, 3)
         narrow.screenshot(path=str(photos / "gallery-mobile.png"), full_page=True, animations="disabled")
+        goto(narrow, '/register')
+        narrow.get_by_label('本机账号').fill('night_owl')
+        narrow.get_by_label('馆长昵称').fill('夜猫子')
+        narrow.get_by_label('密码', exact=True).fill('test-only-2026')
+        narrow.get_by_role('button', name='创建并进入展馆').click()
+        narrow.get_by_label('展馆名称').fill('深夜画廊')
+        narrow.get_by_label('展馆介绍').fill('一座只在午夜开门的展馆。')
+        narrow.get_by_label('在展览目录开放展馆主页').check()
+        narrow.get_by_role('button', name='保存展馆').click()
+        expect(narrow.get_by_role('heading', name='深夜画廊')).to_be_visible()
+        assert narrow.evaluate('document.documentElement.scrollWidth === innerWidth')
+        goto(b, '/')
+        b.get_by_role('link', name='深夜画廊').click()
+        expect(b.get_by_text('一座只在午夜开门的展馆。')).to_be_visible()
+        goto(a, '/collection')
+        a.get_by_label('搜索我的收藏').fill('夜猫子')
+        a.get_by_role('button', name='搜索').click()
+        expect(a.locator('.entry')).to_have_count(1)
+        a.set_viewport_size({'width':390, 'height':844})
+        goto(a, '/studio')
+        a.get_by_label('展览名称').fill('窄屏私人展览')
+        a.get_by_label('策展序言').fill('多选布展演练')
+        a.get_by_role('button', name='创建私人展览').click()
+        a.get_by_label('选择 月球便利店', exact=True).check()
+        a.get_by_label('选择 情绪缓冲中', exact=True).check()
+        assert a.evaluate('document.documentElement.scrollWidth === innerWidth')
+        a.screenshot(path=str(photos / 'picker-mobile.png'), full_page=True)
+        a.get_by_role('button', name='挂上墙').click()
+        expect(a.locator('.studio-exhibit')).to_have_count(2)
+        a.get_by_role('link', name='私人预览').click()
+        check_wall(a, 2)
+        assert b.request.get(a.url).status == 404
         assert not errors, errors
         print(f"PASS · 浏览器双账号流程 · {URL}{show} · 桌面 1440px / 窄屏 390px")
         browser.close()

@@ -15,6 +15,11 @@
     </form>
     <p class="muted">PNG、JPEG 或 GIF，单张最多 8 MiB，每个账号最多上传 {{ quota }} 件。</p>
   </section>
+  <form class="actions search-line" method="get" action="/collection">
+    <input type="search" aria-label="搜索我的收藏" placeholder="搜索标题、私人标签或描述" name="q" maxlength="120" value="{{ q }}">
+    <button class="button primary">搜索</button>{% if q %}<a class="arrow-link" href="/collection">清除</a>{% endif %}
+    <span class="muted">{{ entries|length }} 件</span>
+  </form>
   <section class="collection-grid" aria-label="收藏列表">
     {% for entry in entries %}
     <article class="panel entry" id="entry-{{ entry.id }}">
@@ -45,7 +50,7 @@
       </div>
     </article>
     {% else %}
-    <p class="empty">你的收藏还是空的。上传第一件作品，或去公开展览收藏一件展品。</p>
+    <p class="empty">{% if q %}没有匹配的收藏，试试其他标题或标签。{% else %}你的收藏还是空的。上传第一件作品，或去公开展览收藏一件展品。{% endif %}</p>
     {% endfor %}
   </section>
 </div>

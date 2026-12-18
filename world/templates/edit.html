@@ -26,9 +26,15 @@
       <p class="muted">挂上墙后可以调整顺序和铭牌。公开展览前，每件展品都须单独获准公开。</p>
       {% if available %}
       <form method="post" action="{{ editor }}/exhibits" class="form-stack">
-        <label>选择藏品<select name="entry_id" required>
-          {% for entry in available %}<option value="{{ entry.id }}">{{ entry.title }}{{ "（私密）" if not entry.is_public else "" }}</option>{% endfor %}
-        </select></label>
+        <div class="picker" role="group" aria-label="可选藏品">
+          {% for entry in available %}
+          <label class="pick">
+            <img src="/media/{{ entry.artifact_id }}/thumbnail" loading="lazy" alt="">
+            <input type="checkbox" name="entry_id" value="{{ entry.id }}" aria-label="选择 {{ entry.title }}" {% if show.is_public and not entry.is_public %}disabled{% endif %}>
+            <span>{{ entry.title }}{% if not entry.is_public %} · 私密{% endif %}</span>
+          </label>
+          {% endfor %}
+        </div>
         <button type="submit" class="button primary">挂上墙</button>
       </form>
       {% else %}<p>没有可添加的藏品。<a class="arrow-link" href="/collection">前往我的收藏 →</a></p>{% endif %}

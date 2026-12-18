@@ -8,13 +8,15 @@ from contextlib import asynccontextmanager, closing
 from pathlib import Path
 from typing import Annotated, Literal
 
-from fastapi import Depends, FastAPI, File, Form, Request, UploadFile
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
+from fastapi import Depends, FastAPI, File, Form, Query, Request, UploadFile
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from world import gallery
+from world.download_names import safe_download_filename, safe_extension
+from world.vault_reader import VaultReadError, VaultThumbnailNotFound, pagination_tokens
 from world.db import connect, create_member, initialize, password_hash, session_hash
 from world.media import MAX_BYTES, MAX_UPLOADS, MediaError, paths, remove_image, save_image
 
@@ -82,6 +84,13 @@ def current_user(request: Request, db: DB) -> sqlite3.Row | None:
 Viewer = Annotated[sqlite3.Row | None, Depends(current_user, scope="function")]
 
 
+def authenticate(db: sqlite3.Connection, username: str, password: str) -> sqlite3.Row | None:
+    member = db.execute('SELECT * FROM users WHERE username = ?', (username.strip().lower(),)).fetchone()
+    if member and hmac.compare_digest(password_hash(password, member['salt']), member['password_hash']):
+        return member
+    return None
+
+
 def require_user(user: Viewer) -> sqlite3.Row:
     if user is None:
         raise GalleryError(401, "请先登录你的展馆。")
@@ -144,8 +153,36 @@ def create_app(data_dir: Path | None = None) -> FastAPI:
         initialize(application.state.data)
         yield
 
-    app = FastAPI(title="Meme World", version="0.0.1", lifespan=lifespan, docs_url=None, redoc_url=None)
+    app = FastAPI(title="Meme World", version="0.0.2", lifespan=lifespan, docs_url=None, redoc_url=None)
     app.state.data = data
+    app.state.vault_user_id = None
+    app.state.vault = None
+
+    def private_library(user: Viewer):
+        if user is None or user['id'] != app.state.vault_user_id:
+            raise not_found()
+        return app.state.vault
+
+    @app.exception_handler(VaultReadError)
+    async def vault_error(request: Request, error: VaultReadError):
+        return page(request, 'error', status=503, message=f'{error} 请核对目录，或等 Vault 完成写入后再试。')
+
+    @app.get('/vault')
+    def vault_page(request: Request, library=Depends(private_library), page_number: Annotated[int, Query(alias='page', ge=1, le=100000000)] = 1):
+        result = library.list_page(page_number)
+        size = result['page_size']
+        pages = max(1, (result['total'] + size - 1) // size)
+        if page_number > pages:
+            return go(f'/vault?page={pages}')
+        return page(request, 'vault', result=result, pages=pages, tokens=pagination_tokens(page_number, pages))
+
+    @app.get('/vault/thumb/{image_id}')
+    def vault_thumb(image_id: int, library=Depends(private_library)):
+        try:
+            return Response(library.thumbnail(image_id), media_type='image/png')
+        except VaultThumbnailNotFound as error:
+            raise not_found() from error
+
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
     app.mount("/static", StaticFiles(directory=ROOT / "world/static"), name="static")
 
@@ -165,6 +202,9 @@ def create_app(data_dir: Path | None = None) -> FastAPI:
         if not request.url.path.startswith("/static/"):
             response.headers["Cache-Control"] = "private, no-store"
         response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers['Referrer-Policy'] = 'same-origin'
+        response.headers['Cross-Origin-Resource-Policy'] = 'same-origin'
+        response.headers['Content-Security-Policy'] = "frame-ancestors 'none'"
         return response
 
     @app.exception_handler(GalleryError)
@@ -176,7 +216,7 @@ def create_app(data_dir: Path | None = None) -> FastAPI:
     @app.get("/api/health")
     def health(db: DB):
         db.execute("SELECT 1 FROM users LIMIT 1").fetchone()
-        return {"status": "ok", "version": "0.0.1"}
+        return {"status": "ok", "version": app.version}
 
     @app.get("/")
     def home(request: Request, db: DB, user: Viewer):
@@ -234,10 +274,8 @@ def create_app(data_dir: Path | None = None) -> FastAPI:
         password: Annotated[str, Form(max_length=200)],
         return_artifact: Annotated[int | None, Form(gt=0)] = None,
     ):
-        member = db.execute("SELECT * FROM users WHERE username = ?", (username.strip().lower(),)).fetchone()
-        if not member or not hmac.compare_digest(
-            password_hash(password, member["salt"]), member["password_hash"]
-        ):
+        member = authenticate(db, username, password)
+        if member is None:
             return page(request, "login", status=401, error="账号或密码不正确。", return_artifact=return_artifact)
         return sign_in(request, db, member['id'], f'/artifacts/{return_artifact}' if return_artifact else '/collection')
 
@@ -264,14 +302,14 @@ def create_app(data_dir: Path | None = None) -> FastAPI:
         return response
 
     @app.get("/collection")
-    def collection(request: Request, db: DB, user: Viewer):
+    def collection(request: Request, db: DB, user: Viewer, q: Annotated[str, Query(max_length=120)] = ''):
         if user is None:
-            return go("/login")
-        return page(request, "collection", entries=gallery.entries(db, user["id"]), quota=MAX_UPLOADS)
+            return go('/login')
+        return page(request, 'collection', entries=gallery.entries(db, user['id'], q), quota=MAX_UPLOADS, q=q.strip())
 
-    @app.get("/api/collection")
-    def collection_api(db: DB, user: User):
-        return [dict(entry) for entry in gallery.entries(db, user["id"])]
+    @app.get('/api/collection')
+    def collection_api(db: DB, user: User, q: Annotated[str, Query(max_length=120)] = ''):
+        return [dict(entry) for entry in gallery.entries(db, user['id'], q)]
 
     @app.post("/collection/upload")
     def upload(
@@ -378,21 +416,22 @@ def create_app(data_dir: Path | None = None) -> FastAPI:
     def add_exhibit(
         db: DB, user: User,
         show: Annotated[sqlite3.Row, Depends(owned_exhibition, scope="function")],
-        entry_id: Annotated[int, Form()],
+        entry_id: Annotated[list[int] | None, Form()] = None,
     ):
-        entry = own_entry(db, user, entry_id)
-        if not entry["is_public"] and entry["owner_id"] != user["id"]:
-            raise not_found()
-        if show["is_public"] and not entry["is_public"]:
-            raise GalleryError(409, "该展览已公开。请先单独公开藏品，再将它挂上墙。")
-        db.execute(
-            """
-            INSERT INTO exhibits(exhibition_id, entry_id, position)
-            VALUES (?, ?, (SELECT COALESCE(MAX(position), -1) + 1 FROM exhibits WHERE exhibition_id = ?))
-            ON CONFLICT(exhibition_id, entry_id) DO NOTHING
-            """,
-            (show["id"], entry_id, show["id"]),
-        )
+        if not entry_id:
+            raise GalleryError(422, '请先勾选至少一件藏品。')
+        for selected in dict.fromkeys(entry_id):
+            entry = own_entry(db, user, selected)
+            if not entry['is_public'] and entry['owner_id'] != user['id']:
+                raise not_found()
+            if show['is_public'] and not entry['is_public']:
+                raise GalleryError(409, '该展览已公开。请先单独公开藏品，再将它挂上墙。')
+            db.execute(
+                '''INSERT INTO exhibits(exhibition_id, entry_id, position)
+                   VALUES (?, ?, (SELECT COALESCE(MAX(position), -1) + 1 FROM exhibits WHERE exhibition_id = ?))
+                   ON CONFLICT(exhibition_id, entry_id) DO NOTHING''',
+                (show['id'], selected, show['id']),
+            )
         return go(f"/studio/exhibitions/{show['id']}#wall")
 
     @app.post("/studio/exhibitions/{exhibition_id}/exhibits/{exhibit_id}/{action}")
@@ -487,14 +526,17 @@ def create_app(data_dir: Path | None = None) -> FastAPI:
 
     @app.get("/media/{artifact_id}/{variant}")
     def media(
-        request: Request, variant: Literal["original", "thumbnail"],
+        request: Request, variant: Literal["original", "thumbnail", "download"],
         item: Annotated[sqlite3.Row, Depends(visible_artifact, scope="function")],
     ):
         original, thumbnail = paths(request.app.state.data / "media", item["storage_key"])
-        file = original if variant == "original" else thumbnail
+        file = thumbnail if variant == 'thumbnail' else original
         if not file.is_file():
             raise not_found()
-        return FileResponse(file, media_type=item["media_type"] if variant == "original" else "image/png")
+        filename = None
+        if variant == 'download':
+            filename = safe_download_filename(item['title'], 'artwork', safe_extension('', item['media_type']))
+        return FileResponse(file, media_type='image/png' if variant == 'thumbnail' else item['media_type'], filename=filename)
 
     return app
 

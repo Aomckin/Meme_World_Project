@@ -17,6 +17,7 @@
         {% if user %}
         <a href="/museums/{{ user.museum_id }}" {% if request.url.path.startswith('/museums/') %}aria-current="page"{% endif %}>我的展馆</a>
         <a href="/collection" {% if request.url.path.startswith('/collection') %}aria-current="page"{% endif %}>我的收藏</a>
+        {% if request.app.state.vault_user_id == user.id %}<a href="/vault" {% if request.url.path == '/vault' %}aria-current="page"{% endif %}>Vault 只读</a>{% endif %}
         <a href="/studio" {% if request.url.path.startswith('/studio') %}aria-current="page"{% endif %}>策展室</a>
         {% endif %}
       </nav>
@@ -28,6 +29,6 @@
     </div>
   </header>
   <main id="main" {% block main_class %}{% endblock %}>{% block content %}{% endblock %}</main>
-  <footer class="site-footer"><span>迷因世界计划</span><span>本地原型 v0.0.1</span></footer>
+  <footer class="site-footer"><span>迷因世界计划</span><span>本机版 v{{ request.app.version }}</span></footer>
 </body>
 </html>

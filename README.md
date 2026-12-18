@@ -1,43 +1,39 @@
 # 迷因世界计划 · Meme World Project
 
-迷因世界计划是 Meme Vault 同源而独立的孪生项目。Meme Vault 服务个人收藏，迷因世界把收藏延伸到可互访的展馆。收藏者可以保留私人记录，也可以挑选藏品、写下策展序言和铭牌，把作品装入画框并邀请他人参观。
+**v0.0.2 · Windows 本机版**。收藏作品、布置有独立铭牌的展览，走进其他账号开放的展馆。World 的账号、数据库、媒体和会话都与 Meme Vault 独立。
 
-Meme 是可演化的文化表达，Artifact 是具体藏品，Asset 是媒体资源，CollectionEntry 是自己的收藏记录，Exhibit 则承载作品在某场展览中的位置、画框和铭牌。上传、收藏、公开藏品与公开展览分别处理。公开展览只展示已获准公开的藏品，私人标签与描述留在各自收藏里。
+## 第一次运行
 
-## v0.0.1 本地原型
+1. 双击 [Start World.cmd](<Start World.cmd>)，保持窗口打开，浏览器访问 [127.0.0.1:8011](http://127.0.0.1:8011)。需要 Python 3.11+；缺少环境时会创建 `.venv` 并安装依赖，需要联网。
+2. 首页选择「创建我的展馆」，设定账号、馆长昵称和至少 10 位密码。没有密码找回功能。展馆默认私密，勾选开放后才在目录出现。关馆不等于撤展；馆名和昵称随公开展览展示。
+3. 「我的收藏」上传 PNG/JPEG/GIF，每件最多 8 MiB，每个账号累计限上传 30 件。可按标题、私人标签或描述查找。搜索词会出现在本机浏览器历史，勿在共享浏览器输入敏感内容。
+4. 「策展室」创建私密展览，按列表顺序勾选多件作品挂墙，编辑铭牌、画框和顺序。每个表单单独保存，请先保存当前编辑再排序或跳转。私人预览不改变公开状态。
+5. 在收藏页单独公开允许分享的藏品，再公开展览。用另一浏览器会话登录第二个账号即可互访与收藏。公开内容不要求登录即可浏览，但当前仅供本机访问。撤回展览不撤回藏品；上传者撤回藏品或移除自己的收藏后，其他展馆停止展示，其他人的私人记录仍保留。
+6. 按 Ctrl+C 停止。重启继续使用 `data/world.db` 与 `data/media/`。旧 World 库首次启动增建展馆资料表；重要旧库建议先按下文备份。
 
-本轮验证私人上传、布展、观展和跨账号收藏。后端为 FastAPI + SQLite + Pillow，页面为 Jinja2 与 CSS，使用独立数据库及私有媒体目录。默认应用地址为 [127.0.0.1:8011](http://127.0.0.1:8011)。
+仅用于本机演示：预置账号 `curator` / `gallery-a` 和 `visitor` / `gallery-b`，已有库可能在初始化时改过密码。不要将私人内容放进演示账号。当前没有邀请制、举报下架、外网限流或物理去重，请勿转发端口或投入公网使用。
 
-在本仓库根目录使用 PowerShell 7 和 Python 3.11 或更高版本：
+## 浏览自己的 Vault（可选）
+
+先用普通模式注册个人 World 账号并停服，再双击 [Start World with Vault.cmd](<Start World with Vault.cmd>)。在本机终端输入刚注册的 **World 账号和密码**，密码输入不回显。浏览器中以同一账号登录，点击「Vault 只读」。不需输入 Vault 密码，也不要求 Vault 服务运行。
+
+- 本次进程只授权该个人账号，拒绝上述两个演示账号。其他账号和访客无法查看列表和缩略图。下次普通启动自动关闭。此模式仅用于本人控制的电脑，由操作系统用户决定是否授权，不能当作多人共享主机隔离方案。
+- 默认读取同级 `Meme Vault/data`，按作品分页（24 件/页），可跳页，组图横滑。只显示仓库编号、标题及现有缩略图，不读私人笔记或标签，不请求原图，不自动导入或公开，不能直接挂墙。无缩略图时不回退到原图。
+- 如果 Vault 有 WAL、共享内存或事务日志，或读取时库发生变化，停止读取。请等待写入结束或正常关闭 Vault 后重试，不要手动删日志文件。
+- `WORLD_VAULT_DIR` 是只读来源，`WORLD_DATA_DIR` 是 World 独立可写目录，切勿混用。参见[环境变量](world.env.example)、[复用与许可说明](ENGINEERING_ASSESSMENT.md#L18-L25)。
+
+## 手动启动和离线备份
+
+在仓库根目录用 PowerShell（端口 8002 留给 Vault，启动器只监听 127.0.0.1）：
 
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 .\.venv\Scripts\python.exe -m world
+# 或先停止普通实例，再执行 .\.venv\Scripts\python.exe -m world --vault
 ```
 
-初次启动创建 `data/world.db` 和 `data/media/`，重启后继续使用已有数据。按 Ctrl+C 关闭前台进程。[环境变量示例](world.env.example)列出端口、数据目录和测试密码的覆盖方式，密码覆盖在数据库首次初始化时生效。启动器绑定 127.0.0.1，端口需避开 Vault 的 8002。
-
-| 本地测试账号 | 密码 | 用途 |
-| --- | --- | --- |
-| `curator` | `gallery-a` | A，上传、整理藏品并策展 |
-| `visitor` | `gallery-b` | B，观展并保存独立收藏 |
-
-1. 用 A 登录，在「我的收藏」上传 PNG、JPEG 或 GIF。每张最多 8 MiB，单个账号最多上传 30 件。收藏及个人标签、描述默认私密。
-2. 在「策展室」创建展览，从收藏挂上墙，调整顺序、画框和铭牌，打开私人预览。
-3. 先在收藏页分别公开对应藏品，再在策展室公开展览。含私密展项时，系统会提示需要公开或移除的作品。
-4. 用另一个浏览器会话登录 B，从「展览目录」观展，打开展品并加入收藏。B 可以编辑自己的私人记录。
-5. 撤回展览会关闭访客入口。单独撤回藏品会隐藏公开展项，并阻止访客继续使用旧媒体链接。B 的收藏记录保留，会显示藏品已撤回。
-
-## 个人展馆
-
-首页「创建我的展馆」注册独立的本机账号，昵称随公开展览展示。注册后可编辑馆名、简介，在目录开放或关闭馆舍主页。主页只列出已公开的展览，关馆与撤展互不代替；私密草稿只在自己的策展室。旧库启动时增建展馆资料表，默认不开放主页。开发账号只用于演示，不要存入个人内容。
-
-## 本机启动和离线备份
-
-Windows 可双击 [Start World.cmd](<Start World.cmd>)，首次需 Python 3.11+ 和安装依赖所需的网络。窗口保持打开，访问 [本机展馆](http://127.0.0.1:8011)。
-
-停服后在项目根目录执行，路径按实际数据位置调整。目标须为尚不存在的新目录，不会覆盖旧库：
+停服后执行以下命令，按实际位置调整路径。目标父目录须存在，目标须为尚不存在的新目录，不会原地覆盖：
 
 ```powershell
 New-Item -ItemType Directory -Force backups
@@ -47,24 +43,15 @@ $env:WORLD_DATA_DIR = 'backups/restored-01'
 .\.venv\Scripts\python.exe -m world
 ```
 
-备份含 World 数据库、账号密码哈希、私人记录及资源表引用的媒体（不包含 Vault），不含可用登录会话。清单 SHA-256 用于校验损坏，不提供加密或来源认证，请只恢复自己的可信备份并另存副本。验证结束后关闭这个终端即可恢复默认路径。
+备份含 World 数据库、密码哈希、私人记录及资源表引用的媒体（不含 Vault），不含可用登录会话。SHA-256 清单用于检测损坏，不提供加密或来源认证，请只恢复自己的可信备份并另存副本。验证结束后关闭这个终端即可恢复默认路径。
 
-## 测试与演示
+## 验证
 
 ```powershell
 .\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
 .\.venv\Scripts\python.exe -m pytest -q
 ```
 
-[验收报告](ACCEPTANCE.md)记录两账号浏览器流程、独立重启及截图。演示素材由脚本在本地创作，再通过应用上传。若要从空 World 数据目录重跑可截图的流程，先在启动服务的 PowerShell 中设置 `$env:WORLD_DATA_DIR = '.runtime/visual-data'`，启动应用后在另一窗口执行 `.\.venv\Scripts\python.exe scripts/accept_browser.py`。脚本使用 Windows 上已安装的 Microsoft Edge。
+浏览器复测使用自制素材和空 World 目录。运行服务前设 `$env:WORLD_DATA_DIR = '.runtime/visual-data'`（重跑请换新目录），用普通模式启动，另一窗口执行 `.\.venv\Scripts\python.exe scripts/accept_browser.py`。需要本机 Edge；截图写入 `.runtime/acceptance/`。完整范围见[验收报告](ACCEPTANCE.md)。
 
-此版本使用开发账号，当前支持一个展馆、二维展厅和单资源藏品。物理文件去重、正式注册、举报下架、备份恢复及公开部署仍属后续工作。首阶段在 **2027-05-31** 前交付由非创始人实际使用的可持续服务，具体范围见路线图。
-
-## 项目依据
-
-- [项目愿景](VISION.md)
-- [领域模型](DOMAIN_MODEL.md)
-- [初版路线图](ROADMAP.md)
-- [本轮开发任务](GENESIS_TASK.md)
-- [工程资产评估](ENGINEERING_ASSESSMENT.md)
-- [协作规则](AGENTS.md)
+[项目愿景](VISION.md) · [领域模型](DOMAIN_MODEL.md) · [路线图](ROADMAP.md) · [原型任务](GENESIS_TASK.md) · [工程资产评估](ENGINEERING_ASSESSMENT.md) · [协作规则](AGENTS.md)

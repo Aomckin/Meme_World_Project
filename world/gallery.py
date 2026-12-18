@@ -1,7 +1,7 @@
 import sqlite3
 
 
-def entries(db: sqlite3.Connection, user_id: int) -> list[sqlite3.Row]:
+def entries(db: sqlite3.Connection, user_id: int, query: str = '') -> list[sqlite3.Row]:
     return db.execute(
         """
         SELECT c.*, a.title, a.owner_id, a.is_public, s.width, s.height,
@@ -9,9 +9,11 @@ def entries(db: sqlite3.Connection, user_id: int) -> list[sqlite3.Row]:
         FROM collection_entries c
         JOIN artifacts a ON a.id = c.artifact_id
         JOIN assets s ON s.id = a.asset_id
-        WHERE c.user_id = ? ORDER BY c.id DESC
+        WHERE c.user_id = :uid AND (:q = '' OR instr(lower(c.tags), lower(:q))
+              OR instr(lower(c.note), lower(:q)) OR ((a.is_public OR a.owner_id = :uid)
+              AND instr(lower(a.title), lower(:q)))) ORDER BY c.id DESC
         """,
-        (user_id,),
+        {'uid': user_id, 'q': query.strip()},
     ).fetchall()
 
 

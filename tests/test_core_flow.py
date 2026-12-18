@@ -176,6 +176,30 @@ def test_artifact_revocation_blocks_old_routes_without_deleting_other_entry(clie
     assert b.get("/api/collection").json()[0]["artifact_id"] == artifact
 
 
+def test_private_search_batch_hanging_and_original_download(clients):
+    a, b, _ = clients
+    x, y = upload(a, 'CON'), upload(a, '月亮')
+    foreign = upload(b, '别的展馆')
+    a.post(f"/collection/{x['id']}/details", data={'tags':'Night', 'note':'私人%标记'})
+    for query in ('night', '%', '月亮'):
+        assert len(a.get('/api/collection', params={'q':query}).json()) == 1
+        assert not b.get('/api/collection', params={'q':query}).json()
+    download = f"/media/{x['artifact_id']}/download"
+    assert b.get(download).status_code == 404
+    assert '_CON.png' in a.get(download).headers['content-disposition']
+    sid = create_show(a)
+    editor = f'/studio/exhibitions/{sid}'
+    url = f'/api/exhibitions/{sid}'
+    assert a.post(editor+'/exhibits', data={'entry_id':[x['id'],foreign['id']]}).status_code == 404
+    assert a.get(url).json()['exhibits'] == []
+    assert a.post(editor+'/exhibits', data={'entry_id':[y['id'],x['id'],y['id']]}).status_code == 303
+    assert [i['title'] for i in a.get(url).json()['exhibits']] == ['月亮','CON']
+    toggle(a, f"/collection/{x['id']}", True)
+    assert b.get(download).status_code == 200
+    toggle(a, f"/collection/{x['id']}", False)
+    assert b.get(download).status_code == 404
+
+
 def test_upload_validation_and_animated_original(clients):
     a, _, data = clients
     bad = a.post("/collection/upload", data={"title": "假图"}, files={"image": ("file.png", b"not an image")})

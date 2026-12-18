@@ -15,6 +15,7 @@
         {% if saved %}<a class="button" href="/collection">已收藏 · 查看我的收藏</a>
         {% elif user and item.is_public %}<form method="post" action="/artifacts/{{ item.id }}/collect"><button class="button primary" type="submit">加入我的收藏</button></form>
         {% elif not user %}<a class="button primary" href="/login?artifact={{ item.id }}">登录后收藏</a>{% endif %}
+        <a class="button" href="/media/{{ item.id }}/download">下载原图</a>
         <a class="button" href="/media/{{ item.id }}/original" target="_blank" rel="noopener">打开原图 ↗</a>
       </div>
     </div>

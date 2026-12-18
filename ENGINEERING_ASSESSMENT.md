@@ -15,6 +15,14 @@ World 与 Vault 独立维护和运行。本轮对照 Vault 源码 `1b33a1d11d5b`
 
 Vault 根目录 [LICENSE](<../Meme Vault/LICENSE>) 声明 MIT。本轮借鉴技术思路和测试切面，World 的代码、视觉及演示图片独立编写或生成。后续复制源码时应记录文件和上游提交，并遵循版权与许可声明保留要求。随仓库素材与第三方插件的授权需单独核对。
 
+## Vault 只读桥接（2026-12-18）
+
+- World 保持自己的 SQLite 与媒体目录，不接入 Vault 数据库写入、公开分享、导入或会话。
+- 首版桥接只在 `python -m world --vault` 启动进程开启，由启动者现场验证一个已注册个人 World 账号；默认不启用，curator/visitor 演示账号不接受。该账号获得全部 Vault 仓库的本机只读标题和缩略图访问，其他 World 账号与访客在 API 和缩略图路由均被拦截。
+- Vault 查询经 `mode=ro&immutable=1`、`query_only` 和文件快照前后检查；有 WAL/事务日志时拒绝读取，避免绕过未提交 WAL 看旧库。legacy 与 `data/vaults/{slug}` 缩略图路径只接受 Vault 生成格式名并限制在原生缩略图根目录，不提供 Vault 原图。
+- 经授权只读核验 Vault 正式库必要表结构和计数，不读取真实标题、图片、标签、描述。测试构造虚构双仓和自制缩略图，正式图像呈现未验收。
+- 复用来源：Meme Vault `1b33a1d11d5bd86e8779cb4d368a08ffa4603da9`（[MIT 许可](VAULT-LICENSE.txt)）。从 `app/utils/download_names.py` 选取单张下载命名函数用于 World 原图下载；`frontend/src/pagination.ts` 页码窗口算法改写为 Python 服务端渲染；对照 `app/storage/vault_storage.py` 分仓路径规则独立实现只读适配，不实例化会自动建目录的 Vault 存储类。
+
 ## 原型决策
 
 - 保留 Vault 熟悉的 FastAPI、Pillow 和 Pytest。本轮用 SQLite 标准库、Jinja2 表单与 CSS 减少初次启动依赖。此前评估提出的 PostgreSQL、Alembic、Vite 与对象存储仍可在多人线上需求出现时评估，本次本地技术选择依据 Genesis 01。
