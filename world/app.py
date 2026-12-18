@@ -1,0 +1,457 @@
+import hmac
+import os
+import secrets
+import sqlite3
+import time
+from contextlib import asynccontextmanager, closing
+from pathlib import Path
+from typing import Annotated, Literal
+
+from fastapi import Depends, FastAPI, File, Form, Request, UploadFile
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
+from fastapi.staticfiles import StaticFiles
+from jinja2 import Environment, FileSystemLoader, select_autoescape
+from starlette.middleware.trustedhost import TrustedHostMiddleware
+
+from world import gallery
+from world.db import connect, initialize, password_hash, session_hash
+from world.media import MAX_BYTES, MAX_UPLOADS, MediaError, paths, remove_image, save_image
+
+ROOT = Path(__file__).resolve().parent.parent
+COOKIE = "meme_world_local"
+SESSION_SECONDS = 7 * 24 * 60 * 60
+FRAMES = {"wood": "胡桃木", "brass": "古铜", "ebony": "乌木"}
+TEMPLATES = Environment(
+    loader=FileSystemLoader(ROOT / "world/templates"),
+    autoescape=select_autoescape(("html",)),
+)
+TEMPLATES.globals.update(frames=FRAMES)
+
+
+class GalleryError(Exception):
+    def __init__(self, status: int, message: str) -> None:
+        self.status = status
+        self.message = message
+
+
+def not_found() -> GalleryError:
+    return GalleryError(404, "找不到该内容，或你没有访问权限。")
+
+
+def page(request: Request, template: str, *, status: int = 200, **context) -> HTMLResponse:
+    return HTMLResponse(
+        TEMPLATES.get_template(f"{template}.html").render(
+            request=request, user=getattr(request.state, "user", None), **context
+        ),
+        status_code=status,
+    )
+
+
+def go(path: str) -> RedirectResponse:
+    return RedirectResponse(path, status_code=303)
+
+
+def database(request: Request):
+    with closing(connect(request.app.state.data / "world.db")) as db, db:
+        if request.method == "POST":
+            db.execute("BEGIN IMMEDIATE")
+        yield db
+
+
+DB = Annotated[sqlite3.Connection, Depends(database, scope="function")]
+
+
+def current_user(request: Request, db: DB) -> sqlite3.Row | None:
+    token = request.cookies.get(COOKIE)
+    user = None
+    if token:
+        user = db.execute(
+            """
+            SELECT u.id, u.name, u.username, m.id AS museum_id, m.name AS museum
+            FROM sessions s JOIN users u ON s.user_id = u.id
+            JOIN museums m ON m.owner_id = u.id
+            WHERE s.token_hash = ? AND s.expires_at > ?
+            """,
+            (session_hash(token), int(time.time())),
+        ).fetchone()
+    request.state.user = user
+    return user
+
+
+Viewer = Annotated[sqlite3.Row | None, Depends(current_user, scope="function")]
+
+
+def require_user(user: Viewer) -> sqlite3.Row:
+    if user is None:
+        raise GalleryError(401, "请先登录你的展馆。")
+    return user
+
+
+User = Annotated[sqlite3.Row, Depends(require_user, scope="function")]
+
+
+def owned_exhibition(exhibition_id: int, db: DB, user: User) -> sqlite3.Row:
+    result = gallery.exhibition(db, exhibition_id)
+    if result is None or result["owner_id"] != user["id"]:
+        raise not_found()
+    return result
+
+
+def own_entry(db: DB, user: User, entry_id: int) -> sqlite3.Row:
+    result = db.execute(
+        """
+        SELECT c.id, c.artifact_id, a.owner_id, a.is_public
+        FROM collection_entries c JOIN artifacts a ON a.id = c.artifact_id
+        WHERE c.id = ? AND c.user_id = ?
+        """,
+        (entry_id, user["id"]),
+    ).fetchone()
+    if result is None:
+        raise not_found()
+    return result
+
+
+def visible_artifact(artifact_id: int, db: DB, user: Viewer) -> sqlite3.Row:
+    result = gallery.artifact(db, artifact_id, user["id"] if user is not None else None)
+    if result is None:
+        raise not_found()
+    return result
+
+
+def view_exhibition(exhibition_id: int, db: DB, user: Viewer, preview: bool = False):
+    result = gallery.exhibition(db, exhibition_id)
+    owner = result is not None and user is not None and result["owner_id"] == user["id"]
+    if result is None or (not owner and (preview or not result["is_public"])):
+        raise not_found()
+    private_view = owner and (preview or not result["is_public"])
+    return result, gallery.exhibits(db, exhibition_id, public_only=not private_view), private_view
+
+
+def required_text(value: str, label: str) -> str:
+    value = value.strip()
+    if not value:
+        raise GalleryError(422, f"请填写{label}。")
+    return value
+
+
+def create_app(data_dir: Path | None = None) -> FastAPI:
+    data = data_dir or Path(os.getenv("WORLD_DATA_DIR", "data"))
+    data = (ROOT / data).resolve()
+
+    @asynccontextmanager
+    async def lifespan(application: FastAPI):
+        initialize(application.state.data)
+        yield
+
+    app = FastAPI(title="Meme World", version="0.0.1", lifespan=lifespan, docs_url=None, redoc_url=None)
+    app.state.data = data
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
+    app.mount("/static", StaticFiles(directory=ROOT / "world/static"), name="static")
+
+    @app.middleware("http")
+    async def request_policy(request: Request, call_next):
+        if request.method == "POST":
+            origin = request.headers.get("origin")
+            expected = f"{request.url.scheme}://{request.url.netloc}"
+            if (origin and origin != expected) or request.headers.get("sec-fetch-site") == "cross-site":
+                return JSONResponse({"detail": "此操作需要同源请求。"}, status_code=403)
+            length = request.headers.get("content-length", "")
+            if not length.isascii() or not length.isdecimal() or len(length) > 10:
+                return JSONResponse({"detail": "请求需要有效的长度。"}, status_code=411)
+            if int(length) > MAX_BYTES + 64 * 1024:
+                return page(request, "error", status=413, message="请求超过上传大小限制。")
+        response = await call_next(request)
+        if not request.url.path.startswith("/static/"):
+            response.headers["Cache-Control"] = "private, no-store"
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        return response
+
+    @app.exception_handler(GalleryError)
+    async def handle_gallery_error(request: Request, error: GalleryError):
+        if request.url.path.startswith(("/api/", "/media/")):
+            return JSONResponse({"detail": error.message}, status_code=error.status)
+        return page(request, "error", status=error.status, message=error.message)
+
+    @app.get("/api/health")
+    def health(db: DB):
+        db.execute("SELECT 1 FROM users LIMIT 1").fetchone()
+        return {"status": "ok", "version": "0.0.1"}
+
+    @app.get("/")
+    def home(request: Request, db: DB, user: Viewer):
+        return page(request, "home", shows=gallery.directory(db))
+
+    @app.get("/login")
+    def login_page(request: Request, user: Viewer, artifact: int | None = None):
+        return page(request, "login", return_artifact=artifact)
+
+    @app.post("/login")
+    def login(
+        request: Request, db: DB,
+        username: Annotated[str, Form(max_length=80)],
+        password: Annotated[str, Form(max_length=200)],
+        return_artifact: Annotated[int | None, Form(gt=0)] = None,
+    ):
+        member = db.execute("SELECT * FROM users WHERE username = ?", (username.strip(),)).fetchone()
+        if not member or not hmac.compare_digest(
+            password_hash(password, member["salt"]), member["password_hash"]
+        ):
+            return page(request, "login", status=401, error="账号或密码不正确。", return_artifact=return_artifact)
+        now = int(time.time())
+        db.execute("DELETE FROM sessions WHERE expires_at <= ?", (now,))
+        previous = request.cookies.get(COOKIE)
+        if previous:
+            db.execute("DELETE FROM sessions WHERE token_hash = ?", (session_hash(previous),))
+        token = secrets.token_urlsafe(32)
+        db.execute(
+            "INSERT INTO sessions VALUES (?, ?, ?)",
+            (session_hash(token), member["id"], now + SESSION_SECONDS),
+        )
+        response = go(f"/artifacts/{return_artifact}" if return_artifact is not None else "/collection")
+        response.set_cookie(COOKIE, token, max_age=SESSION_SECONDS, httponly=True, samesite="strict")
+        return response
+
+    @app.post("/logout")
+    def logout(request: Request, db: DB, user: User):
+        db.execute("DELETE FROM sessions WHERE token_hash = ?", (session_hash(request.cookies[COOKIE]),))
+        response = go("/")
+        response.delete_cookie(COOKIE)
+        return response
+
+    @app.get("/collection")
+    def collection(request: Request, db: DB, user: Viewer):
+        if user is None:
+            return go("/login")
+        return page(request, "collection", entries=gallery.entries(db, user["id"]), quota=MAX_UPLOADS)
+
+    @app.get("/api/collection")
+    def collection_api(db: DB, user: User):
+        return [dict(entry) for entry in gallery.entries(db, user["id"])]
+
+    @app.post("/collection/upload")
+    def upload(
+        db: DB, user: User,
+        title: Annotated[str, Form(max_length=120)],
+        image: Annotated[UploadFile, File()],
+        request: Request,
+    ):
+        title = required_text(title, "藏品名称")
+        total = db.execute("SELECT COUNT(*) FROM artifacts WHERE owner_id = ?", (user["id"],)).fetchone()[0]
+        if total >= MAX_UPLOADS:
+            raise GalleryError(409, "此账号已达到 30 件上传限额。")
+        root = request.app.state.data / "media"
+        try:
+            stored = save_image(root, image.file.read(MAX_BYTES + 1))
+        except MediaError as error:
+            raise GalleryError(422, str(error)) from error
+        try:
+            asset_id = db.execute(
+                "INSERT INTO assets(storage_key, media_type, width, height, byte_size) VALUES (?, ?, ?, ?, ?)",
+                (stored.key, stored.media_type, stored.width, stored.height, stored.byte_size),
+            ).lastrowid
+            artifact_id = db.execute(
+                "INSERT INTO artifacts(owner_id, asset_id, title) VALUES (?, ?, ?)",
+                (user["id"], asset_id, title),
+            ).lastrowid
+            db.execute(
+                "INSERT INTO collection_entries(user_id, artifact_id) VALUES (?, ?)", (user["id"], artifact_id)
+            )
+            db.commit()
+        except sqlite3.Error:
+            remove_image(root, stored.key)
+            raise
+        return go("/collection")
+
+    @app.post("/collection/{entry_id}/details")
+    def edit_entry(
+        entry_id: int, db: DB, user: User,
+        note: Annotated[str, Form(max_length=500)] = "",
+        tags: Annotated[str, Form(max_length=120)] = "",
+    ):
+        own_entry(db, user, entry_id)
+        db.execute("UPDATE collection_entries SET note = ?, tags = ? WHERE id = ?", (note.strip(), tags.strip(), entry_id))
+        return go(f"/collection#entry-{entry_id}")
+
+    @app.post("/collection/{entry_id}/visibility")
+    def entry_visibility(entry_id: int, db: DB, user: User, public: Annotated[bool, Form()]):
+        entry = own_entry(db, user, entry_id)
+        if entry["owner_id"] != user["id"]:
+            raise GalleryError(403, "只有上传者可以更改藏品的公开状态。")
+        db.execute("UPDATE artifacts SET is_public = ? WHERE id = ?", (public, entry["artifact_id"]))
+        return go(f"/collection#entry-{entry_id}")
+
+    @app.post("/collection/{entry_id}/remove")
+    def remove_entry(entry_id: int, db: DB, user: User):
+        entry = own_entry(db, user, entry_id)
+        if entry["owner_id"] == user["id"]:
+            db.execute("UPDATE artifacts SET is_public = 0 WHERE id = ?", (entry["artifact_id"],))
+        db.execute("DELETE FROM collection_entries WHERE id = ?", (entry_id,))
+        return go("/collection")
+
+    @app.get("/studio")
+    def studio(request: Request, db: DB, user: Viewer):
+        if user is None:
+            return go("/login")
+        shows = db.execute("SELECT * FROM exhibitions WHERE museum_id = ? ORDER BY id DESC", (user["museum_id"],))
+        return page(request, "studio", shows=shows.fetchall())
+
+    @app.post("/studio/exhibitions")
+    def create_exhibition(
+        db: DB, user: User,
+        title: Annotated[str, Form(max_length=120)],
+        introduction: Annotated[str, Form(max_length=1500)],
+    ):
+        result = db.execute(
+            "INSERT INTO exhibitions(museum_id, title, introduction) VALUES (?, ?, ?)",
+            (user["museum_id"], required_text(title, "展览名称"), required_text(introduction, "策展序言")),
+        )
+        return go(f"/studio/exhibitions/{result.lastrowid}")
+
+    @app.get("/studio/exhibitions/{exhibition_id}")
+    def edit_exhibition(
+        request: Request, db: DB, user: User,
+        show: Annotated[sqlite3.Row, Depends(owned_exhibition, scope="function")],
+    ):
+        wall = gallery.exhibits(db, show["id"])
+        used = {item["entry_id"] for item in wall}
+        available = [entry for entry in gallery.entries(db, user["id"]) if entry["id"] not in used and entry["can_read"]]
+        return page(request, "edit", show=show, wall=wall, available=available)
+
+    @app.post("/studio/exhibitions/{exhibition_id}/details")
+    def exhibition_details(
+        db: DB, show: Annotated[sqlite3.Row, Depends(owned_exhibition, scope="function")],
+        title: Annotated[str, Form(max_length=120)],
+        introduction: Annotated[str, Form(max_length=1500)],
+    ):
+        db.execute(
+            "UPDATE exhibitions SET title = ?, introduction = ? WHERE id = ?",
+            (required_text(title, "展览名称"), required_text(introduction, "策展序言"), show["id"]),
+        )
+        return go(f"/studio/exhibitions/{show['id']}")
+
+    @app.post("/studio/exhibitions/{exhibition_id}/exhibits")
+    def add_exhibit(
+        db: DB, user: User,
+        show: Annotated[sqlite3.Row, Depends(owned_exhibition, scope="function")],
+        entry_id: Annotated[int, Form()],
+    ):
+        entry = own_entry(db, user, entry_id)
+        if not entry["is_public"] and entry["owner_id"] != user["id"]:
+            raise not_found()
+        if show["is_public"] and not entry["is_public"]:
+            raise GalleryError(409, "该展览已公开。请先单独公开藏品，再将它挂上墙。")
+        db.execute(
+            """
+            INSERT INTO exhibits(exhibition_id, entry_id, position)
+            VALUES (?, ?, (SELECT COALESCE(MAX(position), -1) + 1 FROM exhibits WHERE exhibition_id = ?))
+            ON CONFLICT(exhibition_id, entry_id) DO NOTHING
+            """,
+            (show["id"], entry_id, show["id"]),
+        )
+        return go(f"/studio/exhibitions/{show['id']}#wall")
+
+    @app.post("/studio/exhibitions/{exhibition_id}/exhibits/{exhibit_id}/{action}")
+    def update_exhibit(
+        db: DB, show: Annotated[sqlite3.Row, Depends(owned_exhibition, scope="function")],
+        exhibit_id: int, action: Literal["details", "earlier", "later", "remove"],
+        title: Annotated[str, Form(max_length=120)] = "",
+        plaque: Annotated[str, Form(max_length=600)] = "",
+        frame: Annotated[Literal["wood", "brass", "ebony"], Form()] = "wood",
+    ):
+        wall = gallery.exhibits(db, show["id"])
+        index = next((i for i, item in enumerate(wall) if item["id"] == exhibit_id), None)
+        if index is None:
+            raise not_found()
+        item = wall[index]
+        if action == "details":
+            db.execute(
+                "UPDATE exhibits SET title = ?, plaque = ?, frame = ? WHERE id = ?",
+                (title.strip(), plaque.strip(), frame, exhibit_id),
+            )
+        elif action == "remove":
+            db.execute("DELETE FROM exhibits WHERE id = ?", (exhibit_id,))
+        else:
+            other = index + (-1 if action == "earlier" else 1)
+            if 0 <= other < len(wall):
+                adjacent = wall[other]
+                db.executemany(
+                    "UPDATE exhibits SET position = ? WHERE id = ?",
+                    [(adjacent["position"], exhibit_id), (item["position"], adjacent["id"])],
+                )
+        return go(f"/studio/exhibitions/{show['id']}#wall")
+
+    @app.post("/studio/exhibitions/{exhibition_id}/visibility")
+    def show_visibility(
+        db: DB, show: Annotated[sqlite3.Row, Depends(owned_exhibition, scope="function")],
+        public: Annotated[bool, Form()],
+    ):
+        if public:
+            wall = gallery.exhibits(db, show["id"])
+            if not wall:
+                raise GalleryError(409, "请先挂上至少一件展品。")
+            blocked = [item["title"] or item["artifact_title"] for item in wall if not item["is_public"]]
+            if blocked:
+                raise GalleryError(409, "以下展品尚未获准公开，请先单独公开或移除展项：" + "、".join(blocked))
+        db.execute("UPDATE exhibitions SET is_public = ? WHERE id = ?", (public, show["id"]))
+        return go(f"/studio/exhibitions/{show['id']}")
+
+    @app.get("/exhibitions/{exhibition_id}")
+    def exhibition_page(request: Request, db: DB, user: Viewer, exhibition_id: int, preview: bool = False):
+        show, wall, private = view_exhibition(exhibition_id, db, user, preview)
+        return page(request, "gallery", show=show, wall=wall, preview=private)
+
+    @app.get("/api/exhibitions/{exhibition_id}")
+    def exhibition_api(exhibition_id: int, db: DB, user: Viewer):
+        show, wall, preview = view_exhibition(exhibition_id, db, user)
+        return {
+            "id": show["id"], "title": show["title"], "introduction": show["introduction"],
+            "is_public": bool(show["is_public"]),
+            "exhibits": [
+                {"id": item["id"], "title": item["title"] or item["artifact_title"], "plaque": item["plaque"],
+                 "frame": item["frame"], "artifact_id": item["artifact_id"]}
+                for item in wall if item["can_read"]
+            ],
+        }
+
+    @app.get("/artifacts/{artifact_id}")
+    def artifact_page(
+        request: Request, db: DB, user: Viewer,
+        item: Annotated[sqlite3.Row, Depends(visible_artifact, scope="function")],
+    ):
+        saved = user is not None and db.execute(
+            "SELECT 1 FROM collection_entries WHERE user_id = ? AND artifact_id = ?", (user["id"], item["id"])
+        ).fetchone() is not None
+        return page(request, "artifact", item=item, saved=saved)
+
+    @app.get("/api/artifacts/{artifact_id}")
+    def artifact_api(item: Annotated[sqlite3.Row, Depends(visible_artifact, scope="function")]):
+        return {key: item[key] for key in ("id", "title", "width", "height", "media_type", "is_public")}
+
+    @app.post("/artifacts/{artifact_id}/collect")
+    def collect(
+        db: DB, user: User,
+        item: Annotated[sqlite3.Row, Depends(visible_artifact, scope="function")],
+    ):
+        if not item["is_public"]:
+            raise not_found()
+        db.execute(
+            "INSERT INTO collection_entries(user_id, artifact_id) VALUES (?, ?) ON CONFLICT(user_id, artifact_id) DO NOTHING",
+            (user["id"], item["id"]),
+        )
+        return go(f"/artifacts/{item['id']}")
+
+    @app.get("/media/{artifact_id}/{variant}")
+    def media(
+        request: Request, variant: Literal["original", "thumbnail"],
+        item: Annotated[sqlite3.Row, Depends(visible_artifact, scope="function")],
+    ):
+        original, thumbnail = paths(request.app.state.data / "media", item["storage_key"])
+        file = original if variant == "original" else thumbnail
+        if not file.is_file():
+            raise not_found()
+        return FileResponse(file, media_type=item["media_type"] if variant == "original" else "image/png")
+
+    return app
+
+
+app = create_app()

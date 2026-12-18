@@ -1,0 +1,105 @@
+import hashlib
+import os
+import secrets
+import sqlite3
+from contextlib import closing
+from pathlib import Path
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS users (
+    id INTEGER PRIMARY KEY,
+    username TEXT NOT NULL UNIQUE,
+    name TEXT NOT NULL,
+    salt TEXT NOT NULL,
+    password_hash TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS museums (
+    id INTEGER PRIMARY KEY,
+    owner_id INTEGER NOT NULL UNIQUE REFERENCES users(id),
+    name TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS sessions (
+    token_hash TEXT PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    expires_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS assets (
+    id INTEGER PRIMARY KEY,
+    storage_key TEXT NOT NULL UNIQUE,
+    media_type TEXT NOT NULL,
+    width INTEGER NOT NULL,
+    height INTEGER NOT NULL,
+    byte_size INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS artifacts (
+    id INTEGER PRIMARY KEY,
+    owner_id INTEGER NOT NULL REFERENCES users(id),
+    asset_id INTEGER NOT NULL UNIQUE REFERENCES assets(id),
+    title TEXT NOT NULL,
+    is_public INTEGER NOT NULL DEFAULT 0 CHECK (is_public IN (0, 1))
+);
+CREATE TABLE IF NOT EXISTS collection_entries (
+    id INTEGER PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id),
+    artifact_id INTEGER NOT NULL REFERENCES artifacts(id),
+    note TEXT NOT NULL DEFAULT '',
+    tags TEXT NOT NULL DEFAULT '',
+    UNIQUE (user_id, artifact_id)
+);
+CREATE TABLE IF NOT EXISTS exhibitions (
+    id INTEGER PRIMARY KEY,
+    museum_id INTEGER NOT NULL REFERENCES museums(id),
+    title TEXT NOT NULL,
+    introduction TEXT NOT NULL,
+    is_public INTEGER NOT NULL DEFAULT 0 CHECK (is_public IN (0, 1))
+);
+CREATE TABLE IF NOT EXISTS exhibits (
+    id INTEGER PRIMARY KEY,
+    exhibition_id INTEGER NOT NULL REFERENCES exhibitions(id) ON DELETE CASCADE,
+    entry_id INTEGER NOT NULL REFERENCES collection_entries(id) ON DELETE CASCADE,
+    position INTEGER NOT NULL,
+    title TEXT NOT NULL DEFAULT '',
+    plaque TEXT NOT NULL DEFAULT '',
+    frame TEXT NOT NULL DEFAULT 'wood' CHECK (frame IN ('wood', 'brass', 'ebony')),
+    UNIQUE (exhibition_id, entry_id)
+);
+CREATE INDEX IF NOT EXISTS exhibits_by_exhibition ON exhibits(exhibition_id, position);
+"""
+
+
+def connect(path: Path) -> sqlite3.Connection:
+    db = sqlite3.connect(path, check_same_thread=False)
+    db.row_factory = sqlite3.Row
+    db.execute("PRAGMA foreign_keys = ON")
+    return db
+
+
+def password_hash(password: str, salt: str) -> str:
+    return hashlib.pbkdf2_hmac(
+        "sha256", password.encode("utf-8"), bytes.fromhex(salt), 600_000
+    ).hex()
+
+
+def session_hash(token: str) -> str:
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+def initialize(data: Path) -> None:
+    data.mkdir(parents=True, exist_ok=True)
+    (data / "media").mkdir(exist_ok=True)
+    with closing(connect(data / "world.db")) as db, db:
+        db.executescript(SCHEMA)
+        for username, name, museum, env, default in (
+            ("curator", "策展人", "第一间画廊", "WORLD_CURATOR_PASSWORD", "gallery-a"),
+            ("visitor", "访客", "访客的展馆", "WORLD_VISITOR_PASSWORD", "gallery-b"),
+        ):
+            if db.execute("SELECT 1 FROM users WHERE username = ?", (username,)).fetchone():
+                continue
+            salt = secrets.token_hex(16)
+            cursor = db.execute(
+                "INSERT INTO users(username, name, salt, password_hash) VALUES (?, ?, ?, ?)",
+                (username, name, salt, password_hash(os.getenv(env, default), salt)),
+            )
+            db.execute(
+                "INSERT INTO museums(owner_id, name) VALUES (?, ?)", (cursor.lastrowid, museum)
+            )

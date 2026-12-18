@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}登录 · 迷因世界{% endblock %}
+{% block content %}
+<section class="wrap simple-page auth-panel">
+  <a href="/" class="back">← 展览目录</a>
+  <h1>进入我的展馆</h1>
+  {% if error %}<p class="notice" role="alert">{{ error }}</p>{% endif %}
+  <form method="post" action="/login" class="panel form-stack">
+    {% if return_artifact %}<input type="hidden" name="return_artifact" value="{{ return_artifact }}">{% endif %}
+    <label>账号<input name="username" autocomplete="username" maxlength="80" required></label>
+    <label>密码<input name="password" type="password" autocomplete="current-password" maxlength="200" required></label>
+    <button type="submit" class="button primary">登录</button>
+  </form>
+</section>
+{% endblock %}

@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="directory-hero wrap">
+  <div class="accent-rule"></div>
+  <h1>公开展览</h1>
+  <p>走进收藏者布置的展厅，看看他们如何陈列互联网的片段。</p>
+  {% if user %}<a class="button primary" href="/studio">布置我的展览</a>
+  {% else %}<a class="button primary" href="/login">进入我的展馆</a>{% endif %}
+</section>
+<section class="wrap directory" aria-label="公开展览目录">
+  {% for show in shows %}
+  <article class="directory-show">
+    {% if show.cover %}
+    <a class="cover" href="/exhibitions/{{ show.id }}" aria-label="参观{{ show.title }}">
+      <img src="/media/{{ show.cover }}/thumbnail" alt="">
+    </a>
+    {% endif %}
+    <div>
+      <p class="eyebrow">{{ show.museum }} · {{ show.curator }}</p>
+      <h2><a href="/exhibitions/{{ show.id }}">{{ show.title }}</a></h2>
+      <p class="preline">{{ show.introduction }}</p>
+      <a class="arrow-link" href="/exhibitions/{{ show.id }}">进入展厅 <span aria-hidden="true">→</span></a>
+    </div>
+  </article>
+  {% else %}
+  <p class="empty">目前还没有开放的展览。策展人可以在策展室布置并公开第一场展览。</p>
+  {% endfor %}
+</section>
+{% endblock %}

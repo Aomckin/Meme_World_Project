@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block title %}{{ item.title }} · 迷因世界{% endblock %}
+{% block content %}
+<section class="wrap simple-page artifact-page">
+  <a class="back" href="/">← 展览目录</a>
+  <div class="artifact-layout">
+    <div class="artifact-picture">
+      <div class="picture-frame frame-wood"><img src="/media/{{ item.id }}/original" alt="{{ item.title }}" width="{{ item.width }}" height="{{ item.height }}"></div>
+    </div>
+    <div>
+      <p class="eyebrow">{{ item.contributor }} 上传</p>
+      <h1>{{ item.title }}</h1>
+      <p class="muted">{{ item.width }} × {{ item.height }} 像素</p>
+      <div class="actions">
+        {% if saved %}<a class="button" href="/collection">已收藏 · 查看我的收藏</a>
+        {% elif user and item.is_public %}<form method="post" action="/artifacts/{{ item.id }}/collect"><button class="button primary" type="submit">加入我的收藏</button></form>
+        {% elif not user %}<a class="button primary" href="/login?artifact={{ item.id }}">登录后收藏</a>{% endif %}
+        <a class="button" href="/media/{{ item.id }}/original" target="_blank" rel="noopener">打开原图 ↗</a>
+      </div>
+    </div>
+  </div>
+</section>
+{% endblock %}

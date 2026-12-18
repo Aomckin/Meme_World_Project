@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% block title %}我的收藏 · 迷因世界{% endblock %}
+{% block content %}
+<div class="wrap management">
+  <header class="page-heading">
+    <div><p class="eyebrow">{{ user.museum }}</p><h1>我的收藏</h1><p>上传作品，记录只属于你的标签和描述。</p></div>
+    <a href="/studio" class="button">前往策展室 <span aria-hidden="true">→</span></a>
+  </header>
+  <section class="panel upload-panel" aria-labelledby="upload-title">
+    <h2 id="upload-title">上传藏品</h2>
+    <form method="post" action="/collection/upload" enctype="multipart/form-data">
+      <label>藏品名称<input name="title" maxlength="120" required></label>
+      <label>图片文件<input name="image" type="file" accept="image/png,image/jpeg,image/gif" required></label>
+      <button type="submit" class="button primary">上传到私人收藏</button>
+    </form>
+    <p class="muted">PNG、JPEG 或 GIF，单张最多 8 MiB，每个账号最多上传 {{ quota }} 件。</p>
+  </section>
+  <section class="collection-grid" aria-label="收藏列表">
+    {% for entry in entries %}
+    <article class="panel entry" id="entry-{{ entry.id }}">
+      {% if entry.can_read %}
+      <a class="entry-media" href="/artifacts/{{ entry.artifact_id }}" aria-label="查看藏品：{{ entry.title }}">
+        <img src="/media/{{ entry.artifact_id }}/thumbnail" alt="" loading="lazy">
+      </a>
+      {% else %}
+      <p class="entry-media unavailable">藏品已撤回公开</p>
+      {% endif %}
+      <div class="entry-body">
+        <div class="entry-heading"><h2>{{ entry.title }}</h2><span class="status">{{ "藏品已公开" if entry.is_public else ("藏品私密" if entry.can_read else "藏品已撤回") }}</span></div>
+        <form method="post" action="/collection/{{ entry.id }}/details" class="form-stack">
+          <label>私人标签<input name="tags" value="{{ entry.tags }}" maxlength="120"></label>
+          <label>私人描述<textarea name="note" maxlength="500" rows="2">{{ entry.note }}</textarea></label>
+          <button type="submit" class="button small">保存私人记录</button>
+        </form>
+        <div class="actions entry-actions">
+          {% if entry.owner_id == user.id %}
+          <form method="post" action="/collection/{{ entry.id }}/visibility">
+            <button class="button small" name="public" value="{{ 'false' if entry.is_public else 'true' }}">{{ "撤回藏品公开" if entry.is_public else "公开藏品" }}</button>
+          </form>
+          {% endif %}
+          <form method="post" action="/collection/{{ entry.id }}/remove">
+            <button type="submit" class="text-button danger">移除收藏</button>
+          </form>
+        </div>
+      </div>
+    </article>
+    {% else %}
+    <p class="empty">你的收藏还是空的。上传第一件作品，或去公开展览收藏一件展品。</p>
+    {% endfor %}
+  </section>
+</div>
+{% endblock %}
