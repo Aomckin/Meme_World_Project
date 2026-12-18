@@ -2,13 +2,15 @@
 
 **v0.0.2 · Windows 本机版**。收藏作品、布置有独立铭牌的展览，走进其他账号开放的展馆。World 的账号、数据库、媒体和会话都与 Meme Vault 独立。
 
-## 三版展厅试走（Gallery Lab）
+## 自由 3D 试展（Gallery Lab）
 
 **这台电脑已有样本，直接双击 [Gallery Lab.cmd](<Gallery Lab.cmd>)**。会在本机随机端口启动独立试展并请求浏览器打开；若未自动打开，复制终端显示的临时地址。无需登录或先启动 World、Vault。不要转发该地址；关闭标签页不会停服，在启动窗口按 Ctrl+C 结束。
 
-- [对照图（自制画作）](acceptance/gallery-lab.jpg)：朱红连廊沿墙横移，翡翠沙龙环视三面展墙，天光长廊从全景走到作品前。顶部可切换风格，同一厅使用同一组作品。
-- 拖动、滚轮或方向键 ← → 移动；点画近看，近看时左右翻图，Esc 返回；点门穿到下一厅，PageUp / PageDown 换厅。桌面按 F 全屏、H 隐藏或恢复控件。点底部厅号跳厅，试排每厅 2、4 或 6 件及 75%–100% 画幅。试排只写入当前网址的片段，不修改策展记录。
-- 私人试展是用户授权的一次性快照：240 张 Vault 缩略图，默认 40 厅。采用本地序号，不带真实标题、标签、描述或原图，近看也只是放大缩略图。样本保存在 `.runtime/private-walk/`，**不加密**，与源库后续变动无关，不进 Git 或 World 备份。仅在自己控制的电脑使用；任何能读该目录的人都能看到图片。停服后移除这个目录即可清除本机试展样本。
+- 默认进入白色「天光馆 3D」，30 件分挂在三间相连的展室。顶部换到「绿绸馆 3D」，同组作品改为错层挂画，可以绕到双面展墙背后，穿过门洞进入红色邻室。[两馆与近看实景（自制画作）](acceptance/free-museums.jpg)。两馆均需 WebGL 2，推荐本机 Edge。无需下载模型、引擎或纹理。
+- **行走**：WASD 移动，按住 Shift 加速，拖动画面转头或抬头，滚轮前后移动，Q 降 E 升，R 回入口。方向键也能行走和转向。触屏用左下摇杆、右侧 ± 及拖动。右上小地图标出位置和朝向。F 全屏，H 隐藏或恢复控件。
+- **看画**：点画移动到框前，保留墙面和铭牌，← → 看相邻展项；再点画面或按 Esc 退后。同馆返回先前机位，跨馆后退至新馆入口。底部馆号可跳馆，PageUp / PageDown 换馆。画幅可试调 75%–100%，更换布局会重置机位，不改策展记录。
+- [原三版（自制画作）](acceptance/gallery-lab.jpg) 仍可从顶部切换，窄屏横滑选择。沿墙拖动或滚轮、方向键移动，点门换厅，支持每厅 2、4、6 件。点画改为放大场景，不再自动打开信息窗。
+- 私人试展是用户授权的一次性快照：240 张 Vault 缩略图，默认每馆 30 件，共 8 组。采用本地序号，不带真实标题、标签、描述或原图，近看也只是放大缩略图。样本保存在 `.runtime/private-walk/`，**不加密**，与源库后续变动无关，不进 Git 或 World 备份。仅在自己控制的电脑使用；任何能读该目录的人都能看到图片。停服后移除这个目录即可清除本机试展样本。
 - 换机器时需先安装下文运行依赖。只有在明确授权且确实要重新抽样时才运行 `.\.venv\Scripts\python.exe -m world.preview --sample`，来源同 `WORLD_VAULT_DIR`，不会覆盖现有样本。普通启动试展不访问 Vault。
 
 **在 World 中使用**：打开有作品的展览或「私人预览」→「入馆漫游」。使用该展览有权展示的作品和铭牌，近看访问受控原图，可进入藏品详情。原平面页面保留；试展样本不会混入正式展览。
@@ -63,6 +65,8 @@ $env:WORLD_DATA_DIR = 'backups/restored-01'
 .\.venv\Scripts\python.exe -m pytest -q
 ```
 
-浏览器复测使用自制素材和空 World 目录。运行服务前设 `$env:WORLD_DATA_DIR = '.runtime/visual-data'`（重跑请换新目录），用普通模式启动，另一窗口执行 `.\.venv\Scripts\python.exe scripts/accept_browser.py`。需要本机 Edge；截图写入 `.runtime/acceptance/`。完整范围见[验收报告](ACCEPTANCE.md)。
+三维和原三版的独立验收分别运行 `.\.venv\Scripts\python.exe scripts/accept_free.py`、`.\.venv\Scripts\python.exe scripts/accept_walk.py`，自动创建临时服务和合成图，不读取私人样本。
+
+双账号浏览器复测使用自制素材和空 World 目录。运行服务前设 `$env:WORLD_DATA_DIR = '.runtime/visual-data'`（重跑请换新目录），用普通模式启动，另一窗口执行 `.\.venv\Scripts\python.exe scripts/accept_browser.py`。需要本机 Edge；截图写入 `.runtime/acceptance/`。完整范围见[验收报告](ACCEPTANCE.md)。
 
 [项目愿景](VISION.md) · [领域模型](DOMAIN_MODEL.md) · [路线图](ROADMAP.md) · [原型任务](GENESIS_TASK.md) · [工程资产评估](ENGINEERING_ASSESSMENT.md) · [协作规则](AGENTS.md)
