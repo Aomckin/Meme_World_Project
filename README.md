@@ -29,6 +29,22 @@ python -m venv .venv
 4. 用另一个浏览器会话登录 B，从「展览目录」观展，打开展品并加入收藏。B 可以编辑自己的私人记录。
 5. 撤回展览会关闭访客入口。单独撤回藏品会隐藏公开展项，并阻止访客继续使用旧媒体链接。B 的收藏记录保留，会显示藏品已撤回。
 
+## 本机启动和离线备份
+
+Windows 可双击 [Start World.cmd](<Start World.cmd>)，首次需 Python 3.11+ 和安装依赖所需的网络。窗口保持打开，访问 [本机展馆](http://127.0.0.1:8011)。
+
+停服后在项目根目录执行，路径按实际数据位置调整。目标须为尚不存在的新目录，不会覆盖旧库：
+
+```powershell
+New-Item -ItemType Directory -Force backups
+.\.venv\Scripts\python.exe -m world.backup create data backups/snapshot-01
+.\.venv\Scripts\python.exe -m world.backup restore backups/snapshot-01 backups/restored-01
+$env:WORLD_DATA_DIR = 'backups/restored-01'
+.\.venv\Scripts\python.exe -m world
+```
+
+备份含 World 数据库、账号密码哈希、私人记录及资源表引用的媒体（不包含 Vault），不含可用登录会话。清单 SHA-256 用于校验损坏，不提供加密或来源认证，请只恢复自己的可信备份并另存副本。验证结束后关闭这个终端即可恢复默认路径。
+
 ## 测试与演示
 
 ```powershell

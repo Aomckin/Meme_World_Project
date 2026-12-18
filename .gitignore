@@ -2,5 +2,11 @@
 /.runtime/
 /data/
 /.env
+/.env.*
+/backups/
+*.db
+*.db-*
+*.sqlite*
+**/media/*.media
 __pycache__/
 .pytest_cache/
