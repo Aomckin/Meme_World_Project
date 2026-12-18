@@ -17,6 +17,8 @@
       <div><h1>{{ title }}</h1><small>{{ subtitle }}　·　{{ items|length }} 件</small></div>
     </div>
     <nav class="walk-switch walk-glass" aria-label="展厅风格">
+      <button data-style="atrium"><i></i>天光馆 3D</button>
+      <button data-style="heritage"><i></i>绿绸馆 3D</button>
       <button data-style="rouge"><i></i>朱红连廊</button>
       <button data-style="salon"><i></i>翡翠沙龙</button>
       <button data-style="light"><i></i>天光长廊</button>
@@ -34,7 +36,7 @@
       <button id="room-index" title="选择展厅" aria-label="选择展厅"><span aria-live="polite"></span></button>
       <button id="right" aria-label="沿墙向右" title="沿墙向右 · →"><svg viewBox="0 0 24 24"><path d="m10 5 7 7-7 7"/></svg></button>
     </div>
-    <div class="walk-passage"><button id="previous" class="walk-round" title="上一厅 · PageUp" aria-label="上一厅">←</button><button id="next" class="walk-glass" title="下一厅 · PageDown">下一厅 →</button></div>
+    <div class="walk-passage"><button id="reset" class="walk-glass" title="回入口 · R" hidden>回入口</button><button id="previous" class="walk-round" title="上一厅 · PageUp" aria-label="上一厅">←</button><button id="next" class="walk-glass" title="下一厅 · PageDown">下一厅 →</button></div>
   </footer>
   <button hidden id="restore" class="walk-round" aria-label="恢复控件">•••</button>
   <dialog id="guide">
@@ -47,11 +49,12 @@
     <small>试排仅改变当前浏览视图，不改动展览记录。</small>
     <div id="rooms" aria-label="跳到展厅"></div>
   </dialog>
-  <dialog id="closeup">
-    <button class="walk-round" id="close" aria-label="退回展厅" data-close>×</button>
-    <figure><div id="photo"><img alt=""></div><figcaption><div><small id="serial"></small><h2></h2><p></p></div><a hidden>藏品详情与收藏 ↗</a></figcaption></figure>
-    <button id="before" class="walk-round" aria-label="上一件">‹</button><button id="after" class="walk-round" aria-label="下一件">›</button>
-  </dialog>
+  <section id="closeup" aria-label="近看画作" hidden>
+    <button id="before" class="walk-round" aria-label="上一件">‹</button>
+    <button id="close" class="walk-glass">退后 <small>Esc</small></button>
+    <button id="after" class="walk-round" aria-label="下一件">›</button>
+    <a class="walk-glass" hidden>藏品详情 ↗</a>
+  </section>
   <script type="application/json" id="works">{{ items|tojson }}</script>
   <script type="module" src="/static/rooms/walk.js"></script>
   <noscript>请启用 JavaScript 进入漫游展厅。{% if back %}<a href="{{ back }}">返回展览</a>{% endif %}</noscript>

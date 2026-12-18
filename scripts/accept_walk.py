@@ -53,6 +53,7 @@ def art_for_demo(directory):
     art = build(directory / 'demo')
     sizes = []
     for i in range(13):
+        # Include extreme-aspect fixtures beyond the normal introductory wall.
         with Image.open(art[i % 3]) as im:
             if i >= 6:
                 im = im.resize([(155,620),(680,170),(160,160)][i % 3])
@@ -83,10 +84,14 @@ def check(browser, url, width, height, out):
         click = page.touchscreen.tap if width < 600 else page.mouse.click
         click(hit['x'],hit['y'])
         expect(page.locator('#closeup')).to_be_visible()
-        page.locator('#photo img').evaluate('img=>img.decode()')
+        assert page.locator('#closeup img').count() == 0
+        page.locator('#room img').first.evaluate('img=>img.decode()')
         page.locator('#after').click()
         page.keyboard.press('Escape')
         expect(page.locator('#closeup')).not_to_be_visible()
+        expect(stage).not_to_have_attribute('inert','')
+        door = page.evaluate(HIT,'[data-door]')
+        assert door, (name,'door unavailable after returning')
         click(door['x'],door['y'])
         expect(stage).to_have_attribute('data-room', '2')
         page.keyboard.press('ArrowRight')

@@ -43,6 +43,11 @@ function surface(width, height) {
 
 // Paint the three seamless materials once, without sampling any exhibit pixels.
 let materials;
+export function parquetTile() {
+  materials ??= textures();
+  return materials.parquet;
+}
+
 function textures() {
   let seed = 37;
   const random = () => (seed = 16807 * seed % 2147483647) / 2147483647;
@@ -466,7 +471,16 @@ export function mount(stage, api) {
       e.stopPropagation();
     }
   }, true);
-  return {move, destroy() {
+  let saved;
+  return {move,
+    approach(item) {
+      cancelAnimationFrame(animation);
+      saved ??= camera;
+      camera = target = art.find(a => a.item === item).x;
+      render();
+    },
+    leave() { if (saved !== undefined) travel(saved); saved = undefined; },
+    destroy() {
     resize.disconnect();
     cancelAnimationFrame(animation);
     scene.remove();

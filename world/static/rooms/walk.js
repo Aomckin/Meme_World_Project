@@ -1,47 +1,68 @@
 import { mount as rouge } from './rouge.js';
 import { mount as salon } from './salon.js';
 import { mount as light } from './light.js';
+import { mount as free } from './free.js';
 
-const styles = {rouge, salon, light};
+const styles = {rouge, salon, light, atrium: free, heritage: free};
 const $ = selector => document.querySelector(selector);
 const stage = $('#room'), guide = $('#guide'), detail = $('#closeup');
 const motion = matchMedia('(prefers-reduced-motion: reduce)');
 const works = JSON.parse($('#works').textContent).map((item, index) => ({...item, index}));
 const pad = value => String(value).padStart(2, '0');
 const initial = new URLSearchParams(location.hash.slice(1));
-let style = Object.hasOwn(styles, initial.get('style')) ? initial.get('style') : 'rouge';
-let capacity = [2,4,6].includes(Number(initial.get('size'))) ? Number(initial.get('size')) : 6;
-let room = Math.min(Math.ceil(works.length / capacity), Math.max(1, parseInt(initial.get('room'), 10) || 1));
-let scene, active, transition, focused, origin;
+let style = Object.hasOwn(styles, initial.get('style')) ? initial.get('style') : 'atrium';
+const freeMode = () => styles[style] === free;
+let compact = [2,4,6].includes(Number(initial.get('size'))) ? Number(initial.get('size')) : 6;
+let capacity = freeMode() ? 30 : compact;
 const total = () => Math.ceil(works.length / capacity);
-$('#capacity').value = capacity;
+let room = Math.min(total(), Math.max(1, parseInt(initial.get('room'), 10) || 1));
+let scene, active, transition, zoom;
+const basicTip = $('.walk-tip').textContent, basicGuide = $('#guide p').textContent;
+$('#capacity').value = compact;
 if (initial.has('scale')) $('#scale').value = initial.get('scale');
 
 function show() {
   const start = (room - 1) * capacity;
   scene?.destroy();
+  stage.inert = !detail.hidden;
   stage.replaceChildren();
   const frame = document.createElement('div');
   frame.style.cssText = 'position:absolute;inset:0;overflow:hidden';
   stage.append(frame);
   const scale = Number($('#scale').value);
   scene = styles[style](frame, {
-    room, total:total(), items:works.slice(start, start + capacity), scale:scale / 100,
-    open:inspect, next:() => travel(1, true), prev:() => travel(-1),
+    style, room, total:total(), items:works.slice(start, start + capacity), scale:scale / 100,
+    open:inspect, next:() => travel(1, true), prev:() => travel(-1), active:()=>active,
   });
   stage.dataset.style = style;
   stage.dataset.room = room;
   for (const button of document.querySelectorAll('.walk-switch button')) {
     button.setAttribute('aria-pressed', button.dataset.style === style);
+    if (button.dataset.style === style) button.scrollIntoView({block:'nearest',inline:'nearest'});
   }
-  $('#room-index span').textContent = `${pad(room)} / ${pad(total())}`;
-  $('#next').textContent = total() === 1 ? '回到正面' : room === total() ? '回到首厅 ↻' : '下一厅 →';
+  const isFree = freeMode();
+  $('#capacity').parentElement.hidden = isFree;
+  $('#reset').hidden = !isFree;
+  $('#guide p').textContent = isFree ? '每馆最多 30 件。拖动环顾，WASD 或左下摇杆行走，滚轮前后移动，Q 降 E 升，Shift 加速，R 回入口。点画靠近，再点或按 Esc 退后。按 H 隐去界面。' : basicGuide;
+  $('.walk-tip').textContent = isFree ? 'WASD 行走　·　拖动环顾　·　Q 降 E 升　·　点画靠近' : basicTip;
+  const unit = isFree ? '馆' : '厅';
+  for (const [id,dir] of [['left','左'],['right','右']]) {
+    const btn = $('#'+id);
+    btn.title = isFree ? `向${dir}转` : `沿墙向${dir}`;
+    btn.setAttribute('aria-label', btn.title);
+  }
+  $('#room-index span').textContent = `${pad(room)} / ${pad(total())}${isFree?' 馆':''}`;
+  $('#next').textContent = total() === 1 ? '回到正面' : room === total() ? `回到首${unit} ↻` : `下一${unit} →`;
+  $('#next').hidden = isFree && total() === 1;
+  $('#next').title = `下一${unit} · PageDown`;
   $('#previous').hidden = total() === 1;
+  $('#previous').title = `上一${unit} · PageUp`;
+  $('#previous').setAttribute('aria-label',`上一${unit}`);
   $('#rooms').replaceChildren();
   for (let i = 1; i <= total(); i++) {
     const button = document.createElement('button');
     button.textContent = pad(i);
-    button.setAttribute('aria-label', `第 ${i} 厅`);
+    button.setAttribute('aria-label', `第 ${i} ${unit}`);
     if (room === i) button.setAttribute('aria-current', 'true');
     button.onclick = () => { guide.close(); go(i); };
     $('#rooms').append(button);
@@ -54,7 +75,8 @@ function travel(delta, door = false) {
 }
 
 function go(number, throughDoor = false) {
-  if (transition || detail.open) return;
+  if (transition || !detail.hidden) return;
+  scene.stop?.();
   const door = throughDoor && stage.querySelector('[data-door]');
   const rect = door ? door.getBoundingClientRect() : null;
   function arrive() {
@@ -74,60 +96,68 @@ function go(number, throughDoor = false) {
   transition.onfinish = arrive;
 }
 
-function inspect(item, element) {
-  if (transition || guide.open) return;
-  active = item.index;
-  focused = element;
-  const source = element?.getBoundingClientRect();
-  if (!detail.open) detail.showModal();
-  const img = $('#photo img');
-  const area = $('#photo').getBoundingClientRect();
-  const zoom = Math.min(area.width / item.width, area.height / item.height);
-  const width = item.width * zoom, height = item.height * zoom;
-  img.style.width = width + 'px';
-  img.style.height = height + 'px';
-  img.alt = item.title;
-  img.onerror = () => { img.alt = '展品已不可用，请返回并刷新展览'; };
+// The three original viewpoints zoom their scene, never a separate lightbox.
+// The two free-camera museums move the eye in world coordinates instead.
+function nearView(item) {
+  const frame = stage.firstElementChild;
+  const el = frame.querySelector(`[data-art="${item.index}"]`);
+  const img = el.querySelector('img');
   img.src = item.original;
-  $('#serial').textContent = `NO. ${pad(active + 1)}　/　${works.length}`;
-  $('#closeup h2').textContent = item.title;
-  $('#closeup p').textContent = item.plaque;
+  const old = getComputedStyle(frame).transform;
+  frame.getAnimations().forEach(a=>a.cancel());
+  frame.style.transformOrigin = '0 0';
+  frame.style.transform = 'none';
+  scene.approach(item);
+  const r = el.getBoundingClientRect();
+  const factor = Math.min(innerWidth * .79 / r.width, innerHeight * .68 / r.height);
+  const dx = innerWidth/2 - (r.left+r.width/2)*factor;
+  const dy = innerHeight*.45 - (r.top+r.height/2)*factor;
+  frame.style.transform = `translate(${dx}px,${dy}px) scale(${factor})`;
+  if (!motion.matches) frame.animate([{transform:old},{transform:frame.style.transform}],{duration:470,easing:'ease-out'});
+  zoom = {frame,img,item};
+}
+function inspect(item) {
+  if (transition || guide.open) return;
+  if (zoom) zoom.img.src = zoom.item.thumb;
+  active = item.index;
+  if (freeMode()) scene.approach(item); else nearView(item);
   const link = $('#closeup a');
   link.hidden = !item.detail;
   if (item.detail) link.href = item.detail;
+  detail.hidden = false;
+  detail.setAttribute('aria-label', `近看：${item.title}`);
   $('#before').hidden = $('#after').hidden = works.length < 2;
-  $('#closeup figcaption').scrollTop = 0;
-  if (!motion.matches && source?.width) {
-    const dx = source.left + source.width/2 - (area.left + area.width/2);
-    const dy = source.top + source.height/2 - (area.top + area.height/2);
-    origin = `translate(${dx}px,${dy}px) scale(${Math.min(source.width / width, source.height / height)})`;
-    img.animate([{transform:origin}, {transform:'none'}], {duration:440, easing:'cubic-bezier(.2,.72,.15,1)'});
-  } else {
-    origin = null;
-    if (!motion.matches) img.animate([{opacity:.3},{opacity:1}], {duration:200});
-  }
+  $('#close').focus({preventScroll:true});
+  stage.inert = true;
 }
 function step(delta) {
   const next = (active + delta + works.length) % works.length;
   const nextRoom = Math.floor(next / capacity) + 1;
-  if (room !== nextRoom) { room = nextRoom; show(); }
+  if (room !== nextRoom) { room = nextRoom; show(); zoom=null; }
   inspect(works[next]);
 }
 function leave() {
-  if (origin && !motion.matches) {
-    $('#photo img').animate([{transform:'none'}, {transform:origin}], {duration:205, easing:'ease-in'}).onfinish = () => detail.close();
-  } else detail.close();
+  detail.hidden = true;
+  stage.inert = false;
+  if (zoom) {
+    const {frame,img,item}=zoom;
+    frame.getAnimations().forEach(a=>a.cancel());
+    if (!motion.matches) {
+      stage.inert = true;
+      const retreat = frame.animate([{transform:frame.style.transform},{transform:'none'}],{duration:435,easing:'ease-in-out'});
+      retreat.onfinish = () => { if (detail.hidden) stage.inert = false; };
+    }
+    frame.style.transform='none';
+    img.src=item.thumb;
+    zoom=null;
+  }
+  scene.leave();
 }
-detail.onclose = () => {
-  const img = $('#photo img');
-  img.onerror = null;
-  img.removeAttribute('src');
-  if (focused?.isConnected) focused.focus({preventScroll:true});
-};
 $('#before').onclick = () => step(-1);
 $('#after').onclick = () => step(1);
 $('#close').onclick = leave;
-detail.onclick = e => { if (e.target === detail || e.target === $('#photo')) leave(); };
+detail.onclick = e => { if (e.target === detail) leave(); };
+window.addEventListener('resize', () => { if (zoom) requestAnimationFrame(()=>{if (zoom) nearView(zoom.item);}); });
 $('#guide [data-close]').onclick = () => guide.close();
 guide.onclick = event => {
   if (event.target !== guide) return;
@@ -136,23 +166,27 @@ guide.onclick = event => {
 };
 $('#capacity').onchange = e => {
   const first = (room - 1) * capacity;
-  capacity = Number(e.target.value);
+  capacity = compact = Number(e.target.value);
   room = Math.floor(first / capacity) + 1;
   show();
 };
 $('#scale').onchange = show;
 $('#arrange').onclick = $('#room-index').onclick = () => {
   if (transition) return;
+  scene.stop?.();
   guide.showModal();
   $('#rooms [aria-current]').scrollIntoView({block:'nearest'});
 };
 for (const button of document.querySelectorAll('.walk-switch button')) {
   button.onclick = () => {
     if (transition || style === button.dataset.style) return;
+    const first = (room-1)*capacity;
     style = button.dataset.style;
-    go(room);
+    capacity = freeMode() ? 30 : compact;
+    go(Math.floor(first/capacity)+1);
   };
 }
+$('#reset').onclick = () => scene.reset();
 $('#left').onclick = () => scene.move(-1);
 $('#right').onclick = () => scene.move(1);
 $('#next').onclick = () => travel(1);
@@ -175,18 +209,19 @@ full.onclick = async () => {
 document.addEventListener('fullscreenchange', () => full.setAttribute('aria-label',document.fullscreenElement ? '退出全屏' : '全屏'));
 let lastWheel = 0;
 stage.addEventListener('wheel', event => {
-  if (event.ctrlKey || transition || guide.open || detail.open) return;
+  if (event.ctrlKey || transition || guide.open || !detail.hidden || freeMode()) return;
   const delta = Math.abs(event.deltaX) > Math.abs(event.deltaY) ? event.deltaX : event.deltaY;
   if (delta && event.timeStamp - lastWheel > 260) { scene.move(Math.sign(delta)); lastWheel = event.timeStamp; }
 }, {passive:true});
 document.addEventListener('keydown', event => {
   if (event.ctrlKey || event.altKey || event.metaKey || transition || guide.open) return;
   const key = event.key.toLowerCase();
+  if (!detail.hidden && key==='escape') { leave(); return; }
   if (key === 'arrowleft' || key === 'arrowright') {
     event.preventDefault();
     const delta = key === 'arrowleft' ? -1 : 1;
-    if (detail.open) step(delta); else scene.move(delta);
-  } else if (!detail.open) {
+    if (!detail.hidden) step(delta); else if (!freeMode()) scene.move(delta);
+  } else if (detail.hidden) {
     if (key === 'h' || (key === 'escape' && !$('#restore').hidden)) quiet();
     if (key === 'f' && !full.hidden) full.click();
     if (key === 'pagedown') travel(1);

@@ -110,7 +110,7 @@ def main():
         expect(a.get_by_text("私人预览", exact=True)).to_be_visible()
         check_wall(a, 3)
         a.get_by_role('link', name='入馆漫游').click()
-        expect(a.locator('#room [data-art]')).to_have_count(3)
+        expect(a.locator('canvas.free-view')).to_have_attribute('data-count','3')
         assert b.request.get(URL + show + '/walk?preview=true').status == 404
         assert b.request.get(URL + show + '/walk').status == 404
 
@@ -133,11 +133,19 @@ def main():
         check_wall(b, 3)
         b.screenshot(path=str(photos / "gallery-desktop.png"), full_page=True, animations="disabled")
         b.get_by_role('link', name='入馆漫游').click()
+        expect(b.locator('canvas.free-view')).to_have_attribute('data-loaded','3')
+        with b.expect_response(lambda r: r.url.endswith('/original')) as original:
+            b.mouse.click(1008, 460)
+        assert original.value.ok
+        expect(b.locator('#closeup a')).to_be_visible()
+        assert b.locator('dialog[open]').count() == 0
+        b.keyboard.press('Escape')
+        b.locator('button[data-style=rouge]').click()
         expect(b.locator('#room [data-art]')).to_have_count(3)
         b.locator('#room [data-art]').nth(1).click()
         expect(b.locator('#closeup')).to_be_visible()
-        b.locator('#photo img').evaluate('img => img.decode()')
-        assert b.locator('#photo img').get_attribute('src').endswith('/original')
+        b.locator('#room [data-art] img').nth(1).evaluate('img => img.decode()')
+        assert b.locator('#room [data-art] img').nth(1).get_attribute('src').endswith('/original')
         b.keyboard.press('Escape')
         b.get_by_role('link', name='返回展览').click()
         b.get_by_role("link", name="查看展品：月球便利店").click()

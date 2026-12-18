@@ -151,7 +151,17 @@ export function mount(stage, api) {
   const observer = new ResizeObserver(resize);
   observer.observe(room);
   resize();
-  return {move, destroy() {
+  let saved;
+  return {move,
+    approach(item) {
+      cancelAnimationFrame(animation);
+      saved ??= angle;
+      const stop = items.indexOf(item);
+      angle = goal = stops.filter(a => a !== 0)[stop];
+      draw();
+    },
+    leave() { if (saved !== undefined) turn(saved); saved = undefined; },
+    destroy() {
     cancelAnimationFrame(animation);
     observer.disconnect();
     events.abort();

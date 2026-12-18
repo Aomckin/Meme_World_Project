@@ -20,7 +20,7 @@ function plane(parent, name, x, y, z, width, height, turn = '', tag) {
 
 // Staggered oak boards, with long fibres that wander across the cut.
 let oakTile;
-function oak() {
+export function oakBoards() {
   const tile = document.createElement('canvas');
   tile.width = 960;
   tile.height = 1440;
@@ -57,7 +57,7 @@ function oak() {
       c.restore();
     }
   }
-  return `url(${tile.toDataURL()})`;
+  return tile;
 }
 
 function roof(world) {
@@ -151,7 +151,7 @@ function hang(wall, item, center, scale) {
 export function mount(stage, api) {
   const root = node(stage, 'room');
   const world = node(root, 'world');
-  root.style.setProperty('--light-wood', oakTile ??= oak());
+  root.style.setProperty('--light-wood', oakTile ??= `url(${oakBoards().toDataURL()})`);
   const { left, back, right, door } = hall(world, api);
   const n = api.items.length;
   const leftCount = Math.floor((n - 1) / 2);
@@ -255,6 +255,12 @@ export function mount(stage, api) {
   observer.observe(root);
   return {
     move(direction) { glide(destination + direction); },
+    approach(item) {
+      cancelAnimationFrame(frame);
+      const i = api.items.indexOf(item);
+      paint(i < entry ? i : i + 1);
+    },
+    leave() { glide(destination); },
     destroy() {
       cancelAnimationFrame(frame);
       observer.disconnect();
