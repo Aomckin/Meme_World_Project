@@ -73,6 +73,28 @@ def test_backup_restore_and_restart(source, tmp_path, monkeypatch):
     assert not (tmp_path / "unused").exists()
 
 
+@pytest.mark.parametrize('prior_version', ['legacy', 'v0.0.3', 'holdings'])
+def test_snapshot_preserves_publication_authority(source, tmp_path, prior_version):
+    from world.app import create_app
+    with closing(sqlite3.connect(source / 'world.db')) as db, db:
+        if prior_version == 'holdings':
+            db.execute('INSERT INTO public_holdings(artifact_id) VALUES (1)')
+        else:
+            db.execute('DROP VIEW collection_access')
+            db.execute('DROP TABLE public_holdings')
+            if prior_version == 'legacy':
+                db.execute('DROP TABLE museum_profiles')
+    backup, restored = tmp_path / 'snapshot', tmp_path / 'restore'
+    run('create', source, backup)
+    run('restore', backup, restored)
+    for _ in range(2):
+        with TestClient(create_app(restored), base_url='http://127.0.0.1') as client:
+            item = client.get('/api/artifacts/1').json()
+            assert item['is_public'] and bool(item['is_holding']) == (prior_version == 'holdings')
+            assert len(client.get('/api/holdings').json()['items']) == int(prior_version == 'holdings')
+            assert client.get('/media/1/original').status_code == 200
+
+
 def test_snapshot_includes_committed_wal_and_clears_sessions_again_on_restore(source, tmp_path):
     backup, restored = tmp_path / "backup", tmp_path / "restored"
     with closing(sqlite3.connect(source / "world.db")) as live:

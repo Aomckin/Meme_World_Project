@@ -24,10 +24,10 @@
         </div>
       </a>
       {% else %}
-      <div class="hanging"><div class="picture-frame unavailable">藏品已撤回公开</div></div>
+      <div class="hanging"><div class="picture-frame unavailable">藏品已下架或撤回</div></div>
       {% endif %}
       <figcaption class="plaque">
-        <h2>{{ item.title or item.artifact_title }}</h2>
+        <h2>{{ item.title or item.artifact_title or '藏品不可用' }}</h2>
         {% if item.plaque %}<p class="preline">{{ item.plaque }}</p>{% endif %}
         {% if item.can_read %}<a href="/artifacts/{{ item.artifact_id }}" class="arrow-link">查看展品 <span aria-hidden="true">↗</span></a>{% endif %}
       </figcaption>

@@ -95,7 +95,8 @@ input, textarea, select { min-width: 0; width: 100%; color: var(--ink); padding:
 textarea { resize: vertical; }
 input[type=file] { padding: .4rem; }
 .upload-panel { padding: 22px; margin-bottom: 26px; }
-.upload-panel form { margin: 13px 0 7px; display: grid; grid-template-columns: 1fr 1.3fr auto; align-items: end; gap: 15px; }
+.upload-panel form { margin: 13px 0 7px; display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1.3fr) auto; align-items: end; gap: 15px; }
+.upload-panel form label { min-width: 0; }
 .collection-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 290px), 1fr)); gap: 20px; }
 .collection-grid > .empty { grid-column: 1 / -1; }
 .entry-media { display: grid; place-items: center; min-height: 170px; background: #e8decb; height: 214px; padding: 14px; }

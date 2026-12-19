@@ -121,7 +121,12 @@ def main():
         expect(a.get_by_role("alert")).to_contain_text("月球便利店")
         goto(a, "/collection")
         for row in uploaded.values():
-            a.locator(f"#entry-{row['id']}").get_by_role("button", name="公开藏品", exact=True).click()
+            card = a.locator(f"#entry-{row['id']}")
+            card.get_by_text('转为公共馆藏', exact=True).click()
+            card.get_by_role('button', name='确认贡献', exact=True).click()
+        goto(b, '/holdings')
+        expect(b.locator('.entry')).to_have_count(3)
+        assert '夜猫子' not in b.content() and '只属于策展人' not in b.content()
         goto(a, editor)
         a.get_by_role("button", name="公开展览", exact=True).click()
         expect(a.get_by_role("link", name="公开入口")).to_be_visible()
@@ -179,14 +184,19 @@ def main():
         assert b.request.get(URL + private_media + "/thumbnail").ok
         a.get_by_role("button", name="公开展览", exact=True).click()
         goto(a, "/collection")
-        a.locator(f"#entry-{lunar['id']}").get_by_role("button", name="撤回藏品公开").click()
-        goto(b, show)
-        check_wall(b, 2)
-        assert b.request.get(URL + private_media + "/original").status == 404
-        assert b.request.get(URL + private_media + "/thumbnail").status == 404
-        goto(b, "/collection")
-        expect(b.get_by_text("藏品已撤回公开")).to_be_visible()
-        a.locator(f"#entry-{lunar['id']}").get_by_role("button", name="公开藏品", exact=True).click()
+        expect(a.locator(f"#entry-{lunar['id']} summary")).to_have_count(0)
+        # Publish directly, then leave the work in the public catalogue without a collector.
+        a.get_by_label('藏品名称', exact=True).fill('独立公共馆藏')
+        a.get_by_label('图片文件').set_input_files(art[0])
+        a.get_by_role('button', name='贡献给公共馆藏', exact=True).click()
+        donated = a.locator('.entry').filter(has_text='独立公共馆藏')
+        donated.get_by_role('button', name='移除收藏').click()
+        expect(donated).to_have_count(0)
+        goto(b, '/holdings')
+        b.get_by_role('link', name='查看藏品：独立公共馆藏').click()
+        b.get_by_role('button', name='加入我的收藏').click()
+        expect(b.get_by_role('link', name='已收藏 · 查看我的收藏')).to_be_visible()
+        assert b.request.get(URL + private_media + '/original').ok
 
         phone = browser.new_context(
             viewport={"width": 390, "height": 844}, device_scale_factor=1,

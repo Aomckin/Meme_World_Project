@@ -1,4 +1,5 @@
 import io
+from contextlib import closing
 from pathlib import Path
 
 import pytest
@@ -6,6 +7,8 @@ from fastapi.testclient import TestClient
 from PIL import Image
 
 from world.app import COOKIE, create_app
+from world.db import connect
+from world.holdings import main as manage_holding
 from world.media import MAX_BYTES
 
 
@@ -31,15 +34,29 @@ def image_bytes(kind, *, size=(81, 46), frames=1):
     return stream.getvalue()
 
 
-def upload(client, title, *, kind="PNG", content=None):
+def upload(client, title, *, kind="PNG", content=None, destination=None):
     data = image_bytes(kind) if content is None else content
+    fields = {'title': title}
+    if destination:
+        fields['destination'] = destination
     response = client.post(
         "/collection/upload",
-        data={"title": title},
+        data=fields,
         files={"image": ("test.jpg", data, "image/jpeg")},
     )
     assert response.status_code == 303, response.text
     return client.get("/api/collection").json()[0]
+
+
+def contribute(client, entry):
+    return client.post(f"/collection/{entry['id']}/contribute",
+                       data={'artifact_id': entry['artifact_id'], 'confirm': 'contribute'})
+
+
+def seed_legacy_publication(data, entry):
+    # Existing pre-holdings consent allowed display, not permanent contribution.
+    with closing(connect(data / 'world.db')) as db, db:
+        db.execute('UPDATE artifacts SET is_public=1 WHERE id=?', (entry['artifact_id'],))
 
 
 def create_show(client, title="荒诞主义互联网艺术展"):
@@ -102,7 +119,7 @@ def test_gallery_roundtrip_and_independent_collection(clients):
     assert rejected.status_code == 409 and "第一件" not in rejected.text and "展墙标题" in rejected.text
     assert b.get(api).status_code == 404
     for entry in (first, second, third):
-        assert toggle(a, f"/collection/{entry['id']}", True).status_code == 303
+        assert contribute(a, entry).status_code == 303
     assert toggle(a, show, True).status_code == 303
     shown = b.get(public)
     assert shown.status_code == 200 and "展墙标题" in shown.text
@@ -128,7 +145,7 @@ def test_gallery_roundtrip_and_independent_collection(clients):
 
 
 def test_immersive_walk_uses_exhibition_permissions(clients):
-    a, b, _ = clients
+    a, b, data = clients
     entry = upload(a, '秘密展品')
     show_id = create_show(a)
     studio = f'/studio/exhibitions/{show_id}'
@@ -140,7 +157,7 @@ def test_immersive_walk_uses_exhibition_permissions(clients):
     assert b.get(walk).status_code == 404
     assert b.get(walk + '?preview=true').status_code == 404
     assert a.post(f"/collection/{entry['id']}/details", data={'note':'私密笔记','tags':'私密标签'}).status_code == 303
-    assert toggle(a, f"/collection/{entry['id']}", True).status_code == 303
+    assert contribute(a, entry).status_code == 303
     assert toggle(a, studio, True).status_code == 303
     shown = b.get(walk)
     assert shown.status_code == 200 and src in shown.text
@@ -150,7 +167,8 @@ def test_immersive_walk_uses_exhibition_permissions(clients):
     assert '私密笔记' not in str(works) and '私密标签' not in str(works)
     assert 'no-store' in shown.headers['cache-control']
     assert b.get(walk + '?preview=true').status_code == 404
-    assert toggle(a, f"/collection/{entry['id']}", False).status_code == 303
+    assert toggle(a, f"/collection/{entry['id']}", False).status_code == 403
+    manage_holding(['suspend', str(data), str(artifact)])
     assert src not in b.get(walk).text and b.get(src).status_code == 404
     assert toggle(a, studio, False).status_code == 303
     assert b.get(walk).status_code == 404
@@ -189,7 +207,8 @@ def test_artifact_revocation_blocks_old_routes_without_deleting_other_entry(clie
     edit = f"/studio/exhibitions/{show_id}"
     show = f"/exhibitions/{show_id}"
     assert add(a, edit, entry).status_code == 303
-    assert toggle(a, f"/collection/{entry['id']}", True).status_code == 303
+    seed_legacy_publication(data, entry)
+    assert b.get('/api/holdings').json()['items'] == []
     assert toggle(a, edit, True).status_code == 303
     assert b.post(f"/artifacts/{artifact}/collect", data={"confirm": "yes"}).status_code == 303
     assert toggle(a, f"/collection/{entry['id']}", False).status_code == 303
@@ -206,7 +225,7 @@ def test_artifact_revocation_blocks_old_routes_without_deleting_other_entry(clie
 
 
 def test_private_search_batch_hanging_and_original_download(clients):
-    a, b, _ = clients
+    a, b, data = clients
     x, y = upload(a, 'CON'), upload(a, '月亮')
     foreign = upload(b, '别的展馆')
     a.post(f"/collection/{x['id']}/details", data={'tags':'Night', 'note':'私人%标记'})
@@ -223,10 +242,125 @@ def test_private_search_batch_hanging_and_original_download(clients):
     assert a.get(url).json()['exhibits'] == []
     assert a.post(editor+'/exhibits', data={'entry_id':[y['id'],x['id'],y['id']]}).status_code == 303
     assert [i['title'] for i in a.get(url).json()['exhibits']] == ['月亮','CON']
-    toggle(a, f"/collection/{x['id']}", True)
+    assert contribute(a, x).status_code == 303
     assert b.get(download).status_code == 200
-    toggle(a, f"/collection/{x['id']}", False)
+    manage_holding(['suspend', str(data), str(x['artifact_id'])])
     assert b.get(download).status_code == 404
+
+
+def test_public_holding_survives_every_collector_and_their_exhibits(clients):
+    a, b, data = clients
+    original = upload(a, '公共原作', destination='public')
+    artifact = original['artifact_id']
+    url = f'/artifacts/{artifact}'
+    assert original['is_public'] and original['is_holding']
+    assert a.post(f"/collection/{original['id']}/details", data={'tags':'私藏分类'}).status_code == 303
+    assert not b.get('/api/holdings').json()['next_before']
+    public = b.get('/api/holdings').json()['items'][0]
+    assert set(public) == {'id', 'title', 'contributor', 'contributed_at'}
+    assert public['id'] == artifact and public['contributor'] == '策展人'
+    assert public['contributed_at'] and '私藏分类' not in b.get('/holdings').text
+    assert b.post(url+'/collect').status_code == 303
+    saved = b.get('/api/collection').json()[0]
+    assert not saved['is_uploader'] and not saved['tags']
+    b.post(f"/collection/{saved['id']}/details", data={'note':'私藏记忆'})
+    show = f'/exhibitions/{create_show(b)}'
+    assert add(b, '/studio'+show, saved).status_code == 303
+    assert toggle(b, '/studio'+show, True).status_code == 303
+    assert a.post(f"/collection/{original['id']}/remove").status_code == 303
+    assert a.get('/api/collection').json() == []
+    assert a.get('/api'+show).json()['exhibits'][0]['artifact_id'] == artifact
+    assert f'/media/{artifact}/original' in a.get(show+'/walk').text
+    assert b.get('/api/collection').json()[0]['note'] == '私藏记忆'
+    assert b.post(f"/collection/{saved['id']}/remove").status_code == 303
+    assert a.get('/api'+show).json()['exhibits'] == []
+    with TestClient(create_app(data), base_url='http://127.0.0.1') as visitor:
+        assert visitor.get('/api/holdings').json()['items'] == [public]
+        assert visitor.get(f'/media/{artifact}/original').status_code == 200
+    assert a.post(url+'/collect').status_code == 303
+    renewed = a.get('/api/collection').json()[0]
+    assert renewed['tags'] == '' and renewed['is_holding']
+    assert toggle(a, f"/collection/{renewed['id']}", False).status_code == 403
+
+
+def test_server_suspension_disables_all_access_including_contributor(clients):
+    a, b, data = clients
+    original = upload(a, '暂时下架的作品', destination='public')
+    artifact = original['artifact_id']
+    url = f'/artifacts/{artifact}'
+    assert b.post(url+'/collect').status_code == 303
+    saved = b.get('/api/collection').json()[0]
+    assert b.post(f"/collection/{saved['id']}/details", data={'note':'保留笔记'}).status_code == 303
+    show = f'/exhibitions/{create_show(b)}'
+    assert add(b, '/studio'+show, saved).status_code == 303
+    assert toggle(b, '/studio'+show, True).status_code == 303
+    manage_holding(['suspend', str(data), str(artifact)])
+    for client, entry in ((a, original), (b, saved)):
+        assert client.get('/api/holdings').json()['items'] == []
+        assert client.get('/api'+show).json()['exhibits'] == []
+        assert client.get('/api/collection?q=暂时下架').json() == []
+        row = client.get('/api/collection').json()[0]
+        assert not row['can_read'] and row['title'] is None and row['width'] is None
+        assert not row['is_public'] and row['is_holding']
+        assert client.post(url+'/collect').status_code == 404
+        assert toggle(client, f"/collection/{entry['id']}", True).status_code == 403
+        assert contribute(client, entry).status_code == 403
+        assert add(client, f'/studio/exhibitions/{create_show(client)}', entry).status_code == 404
+        for path in (url, '/api'+url, *(f'/media/{artifact}/{v}' for v in ('thumbnail','original','download'))):
+            assert client.get(path).status_code == 404
+    assert '暂时下架的作品' not in b.get('/studio'+show).text
+    assert '暂时下架的作品' not in b.get(show+'?preview=true').text
+    assert b.get('/api/collection?q=保留笔记').json()[0]['note'] == '保留笔记'
+    manage_holding(['restore', str(data), str(artifact)])
+    assert b.get('/api'+show).json()['exhibits'][0]['artifact_id'] == artifact
+    assert b.get(f'/media/{artifact}/download').status_code == 200
+
+
+def test_private_cannot_spread_without_explicit_contribution(clients):
+    a, b, data = clients
+    public = upload(a, '同文件公开版', destination='public')
+    private = upload(a, '同文件私人版', destination='private')
+    artifact = private['artifact_id']
+    assert not private['is_public'] and not private['is_holding']
+    path = f"/collection/{private['id']}"
+    assert [row['id'] for row in b.get('/api/holdings').json()['items']] == [public['artifact_id']]
+    assert b.get(f'/media/{artifact}/download').status_code == 404
+    assert b.post(f'/artifacts/{artifact}/collect').status_code == 404
+    assert contribute(b, private).status_code == 404
+    assert toggle(a, path, True).status_code == 409
+    assert a.post(path+'/contribute', data={'artifact_id':artifact}).status_code == 422
+    assert a.post(path+'/contribute', data={'artifact_id':public['artifact_id'], 'confirm':'contribute'}).status_code == 409
+    with pytest.raises(SystemExit, match='2'):
+        manage_holding(['restore', str(data), str(artifact)])
+    show = f'/exhibitions/{create_show(a)}'
+    assert add(a, '/studio'+show, public).status_code == 303
+    assert toggle(a, '/studio'+show, True).status_code == 303
+    assert add(a, '/studio'+show, private).status_code == 409
+    assert '同文件私人版' not in b.get(show+'/walk').text
+    assert a.get(f'/media/{artifact}/download').status_code == 200
+    assert a.post(path+'/remove').status_code == 303
+    assert a.get(f'/media/{artifact}/original').status_code == 404
+    replacement = upload(a, '新的私人作品')
+    assert replacement['id'] == private['id']
+    assert contribute(a, private).status_code == 409
+    assert not a.get('/api/collection').json()[0]['is_public']
+
+
+def test_public_catalog_paginates_without_legacy_private_or_suspended_items(clients):
+    a, b, data = clients
+    expected = [upload(a, f'公开作品 {i}', destination='public')['artifact_id'] for i in range(30)]
+    for i in range(2):
+        expected.append(upload(b, f'访客作品 {i}', destination='public')['artifact_id'])
+    seed_legacy_publication(data, upload(b, '仅授权过展示'))
+    upload(b, '仅自己可见', destination='private')
+    manage_holding(['suspend', str(data), str(expected.pop(1))])
+    assert a.post('/logout', data={'confirm':'yes'}).status_code == 303
+    first = a.get('/api/holdings').json()
+    assert len(first['items']) == 30 and first['next_before'] == first['items'][-1]['id']
+    second = a.get('/api/holdings', params={'before':first['next_before']}).json()
+    assert second['next_before'] is None
+    assert [row['id'] for row in first['items']+second['items']] == expected[::-1]
+    assert a.get('/api/holdings?before=-1').status_code == 422
 
 
 def test_upload_validation_and_animated_original(clients):
@@ -275,7 +409,7 @@ def test_cross_origin_logout_and_restart(clients):
 def test_visitor_can_sign_in_from_a_public_artifact(clients):
     a, b, _ = clients
     entry = upload(a, "访客入口")
-    assert toggle(a, f"/collection/{entry['id']}", True).status_code == 303
+    assert contribute(a, entry).status_code == 303
     item_url = f"/artifacts/{entry['artifact_id']}"
     assert b.post("/logout", data={"confirm": "yes"}).status_code == 303
     page = b.get(item_url)

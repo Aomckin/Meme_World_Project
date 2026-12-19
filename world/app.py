@@ -14,7 +14,7 @@ from fastapi.staticfiles import StaticFiles
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from world import gallery
+from world import gallery, holdings
 from world.download_names import safe_download_filename, safe_extension
 from world.vault_reader import VaultReadError, VaultThumbnailNotFound, pagination_tokens
 from world.db import connect, create_member, initialize, password_hash, session_hash
@@ -110,9 +110,8 @@ def owned_exhibition(exhibition_id: int, db: DB, user: User) -> sqlite3.Row:
 def own_entry(db: DB, user: User, entry_id: int) -> sqlite3.Row:
     result = db.execute(
         """
-        SELECT c.id, c.artifact_id, a.owner_id, a.is_public
-        FROM collection_entries c JOIN artifacts a ON a.id = c.artifact_id
-        WHERE c.id = ? AND c.user_id = ?
+        SELECT id, artifact_id, is_uploader, is_holding, is_public, can_read
+        FROM collection_access WHERE id = ? AND user_id = ?
         """,
         (entry_id, user["id"]),
     ).fetchone()
@@ -317,6 +316,7 @@ def create_app(data_dir: Path | None = None) -> FastAPI:
         title: Annotated[str, Form(max_length=120)],
         image: Annotated[UploadFile, File()],
         request: Request,
+        destination: Annotated[Literal['public', 'private'], Form()] = 'private',
     ):
         title = required_text(title, "藏品名称")
         total = db.execute("SELECT COUNT(*) FROM artifacts WHERE owner_id = ?", (user["id"],)).fetchone()[0]
@@ -339,6 +339,8 @@ def create_app(data_dir: Path | None = None) -> FastAPI:
             db.execute(
                 "INSERT INTO collection_entries(user_id, artifact_id) VALUES (?, ?)", (user["id"], artifact_id)
             )
+            if destination == 'public':
+                holdings.contribute(db, artifact_id)
             db.commit()
         except sqlite3.Error:
             remove_image(root, stored.key)
@@ -355,21 +357,36 @@ def create_app(data_dir: Path | None = None) -> FastAPI:
         db.execute("UPDATE collection_entries SET note = ?, tags = ? WHERE id = ?", (note.strip(), tags.strip(), entry_id))
         return go(f"/collection#entry-{entry_id}")
 
-    @app.post("/collection/{entry_id}/visibility")
-    def entry_visibility(entry_id: int, db: DB, user: User, public: Annotated[bool, Form()]):
+    @app.post('/collection/{entry_id}/contribute')
+    def contribute(entry_id: int, db: DB, user: User, artifact_id: Annotated[int, Form()],
+                   confirm: Annotated[Literal['contribute'], Form()]):
         entry = own_entry(db, user, entry_id)
-        if entry["owner_id"] != user["id"]:
-            raise GalleryError(403, "只有上传者可以更改藏品的公开状态。")
-        db.execute("UPDATE artifacts SET is_public = ? WHERE id = ?", (public, entry["artifact_id"]))
-        return go(f"/collection#entry-{entry_id}")
+        # Entry IDs can be reused after removal; consent is for this exact work.
+        if entry['artifact_id'] != artifact_id:
+            raise GalleryError(409, '收藏已变化，请刷新后重新确认藏品。')
+        if not entry['is_uploader'] or entry['is_holding']:
+            raise GalleryError(403, '只能贡献自己上传、尚未入藏的作品。')
+        holdings.contribute(db, artifact_id)
+        return go(f'/collection#entry-{entry_id}')
 
-    @app.post("/collection/{entry_id}/remove")
+    @app.post('/collection/{entry_id}/visibility')
+    def withdraw_legacy(entry_id: int, db: DB, user: User, public: Annotated[bool, Form()]):
+        entry = own_entry(db, user, entry_id)
+        if not entry['is_uploader'] or entry['is_holding']:
+            raise GalleryError(403, '个人不能更改公共馆藏或他人作品的公开状态。')
+        if public:
+            raise GalleryError(409, '旧版公开操作已停用，请回到我的收藏确认是否贡献给公共馆藏。')
+        db.execute('UPDATE artifacts SET is_public = 0 WHERE id = ?', (entry['artifact_id'],))
+        return go(f'/collection#entry-{entry_id}')
+
+    @app.post('/collection/{entry_id}/remove')
     def remove_entry(entry_id: int, db: DB, user: User):
         entry = own_entry(db, user, entry_id)
-        if entry["owner_id"] == user["id"]:
-            db.execute("UPDATE artifacts SET is_public = 0 WHERE id = ?", (entry["artifact_id"],))
-        db.execute("DELETE FROM collection_entries WHERE id = ?", (entry_id,))
-        return go("/collection")
+        if entry['is_uploader'] and entry['is_public'] and not entry['is_holding']:
+            # Only a revocable, pre-holdings publication follows the uploader's entry.
+            db.execute('UPDATE artifacts SET is_public = 0 WHERE id = ?', (entry['artifact_id'],))
+        db.execute('DELETE FROM collection_entries WHERE id = ?', (entry_id,))
+        return go('/collection')
 
     @app.get("/studio")
     def studio(request: Request, db: DB, user: Viewer):
@@ -422,10 +439,10 @@ def create_app(data_dir: Path | None = None) -> FastAPI:
             raise GalleryError(422, '请先勾选至少一件藏品。')
         for selected in dict.fromkeys(entry_id):
             entry = own_entry(db, user, selected)
-            if not entry['is_public'] and entry['owner_id'] != user['id']:
+            if not entry['can_read']:
                 raise not_found()
             if show['is_public'] and not entry['is_public']:
-                raise GalleryError(409, '该展览已公开。请先单独公开藏品，再将它挂上墙。')
+                raise GalleryError(409, '私人藏品只能用于私密展览。若要公开展出，请先明确贡献给公共馆藏。')
             db.execute(
                 '''INSERT INTO exhibits(exhibition_id, entry_id, position)
                    VALUES (?, ?, (SELECT COALESCE(MAX(position), -1) + 1 FROM exhibits WHERE exhibition_id = ?))
@@ -473,9 +490,9 @@ def create_app(data_dir: Path | None = None) -> FastAPI:
             wall = gallery.exhibits(db, show["id"])
             if not wall:
                 raise GalleryError(409, "请先挂上至少一件展品。")
-            blocked = [item["title"] or item["artifact_title"] for item in wall if not item["is_public"]]
+            blocked = [item['title'] or item['artifact_title'] or '已停用藏品' for item in wall if not item['is_public']]
             if blocked:
-                raise GalleryError(409, "以下展品尚未获准公开，请先单独公开或移除展项：" + "、".join(blocked))
+                raise GalleryError(409, '不能公开以下展项，请先移除，或由上传者明确贡献私人藏品：' + '、'.join(blocked))
         db.execute("UPDATE exhibitions SET is_public = ? WHERE id = ?", (public, show["id"]))
         return go(f"/studio/exhibitions/{show['id']}")
 
@@ -513,6 +530,16 @@ def create_app(data_dir: Path | None = None) -> FastAPI:
             ],
         }
 
+    Before = Annotated[int | None, Query(gt=0, le=2**63-1)]
+
+    @app.get('/api/holdings')
+    def holdings_api(db: DB, before: Before = None):
+        return gallery.public_holdings(db, before)
+
+    @app.get('/holdings')
+    def public_holdings(request: Request, db: DB, user: Viewer, before: Before = None):
+        return page(request, 'holdings', before=before, **gallery.public_holdings(db, before))
+
     @app.get("/artifacts/{artifact_id}")
     def artifact_page(
         request: Request, db: DB, user: Viewer,
@@ -525,7 +552,8 @@ def create_app(data_dir: Path | None = None) -> FastAPI:
 
     @app.get("/api/artifacts/{artifact_id}")
     def artifact_api(item: Annotated[sqlite3.Row, Depends(visible_artifact, scope="function")]):
-        return {key: item[key] for key in ("id", "title", "width", "height", "media_type", "is_public")}
+        return {key: item[key] for key in ('id', 'title', 'width', 'height', 'media_type', 'is_public',
+                                           'is_holding', 'contributor', 'contributed_at')}
 
     @app.post("/artifacts/{artifact_id}/collect")
     def collect(

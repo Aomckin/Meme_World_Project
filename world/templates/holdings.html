@@ -1,0 +1,26 @@
+{% extends 'base.html' %}
+{% block title %}公共馆藏 · 迷因世界{% endblock %}
+{% block content %}
+<div class="wrap management">
+  <header class="page-heading">
+    <div><h1>公共馆藏</h1><p>由收藏者贡献、世界计划管理。打开作品即可加入自己的收藏。</p></div>
+    {% if user %}<a class="button" href="/collection">上传作品</a>{% endif %}
+  </header>
+  <section class="collection-grid" aria-label="公共馆藏目录">
+    {% for item in items %}
+    <article class="panel entry">
+      <a class="entry-media" href="/artifacts/{{ item.id }}" aria-label="查看藏品：{{ item.title }}">
+        <img src="/media/{{ item.id }}/thumbnail" loading="lazy" alt="">
+      </a>
+      <div class="entry-body"><h2><a href="/artifacts/{{ item.id }}">{{ item.title }}</a></h2>
+        <p class="muted">#{{ item.id }} · {{ item.contributor }} 贡献</p>
+      </div>
+    </article>
+    {% else %}<p class="empty">暂无可展示的公共馆藏。</p>{% endfor %}
+  </section>
+  <nav class="actions pager" aria-label="公共馆藏分页">
+    {% if before %}<a class="button small" href="/holdings">回到首批</a>{% endif %}
+    {% if next_before %}<a class="button small" href="?before={{ next_before }}">下一批</a>{% endif %}
+  </nav>
+</div>
+{% endblock %}

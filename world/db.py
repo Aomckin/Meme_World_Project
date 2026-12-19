@@ -51,6 +51,20 @@ CREATE TABLE IF NOT EXISTS collection_entries (
     tags TEXT NOT NULL DEFAULT '',
     UNIQUE (user_id, artifact_id)
 );
+-- owner_id records the original uploader, not control over a public holding.
+-- No row is created retroactively: past permission to display was revocable.
+CREATE TABLE IF NOT EXISTS public_holdings (
+    artifact_id INTEGER PRIMARY KEY REFERENCES artifacts(id),
+    contributed_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+-- A suspended holding has no privileged uploader. A private work is readable
+-- only through its uploader's own, still-present collection entry.
+CREATE VIEW IF NOT EXISTS collection_access AS
+SELECT c.*, a.is_public, a.owner_id = c.user_id AS is_uploader,
+       h.artifact_id IS NOT NULL AS is_holding,
+       (a.is_public OR (h.artifact_id IS NULL AND a.owner_id = c.user_id)) AS can_read
+FROM collection_entries c JOIN artifacts a ON a.id = c.artifact_id
+LEFT JOIN public_holdings h ON h.artifact_id = a.id;
 CREATE TABLE IF NOT EXISTS exhibitions (
     id INTEGER PRIMARY KEY,
     museum_id INTEGER NOT NULL REFERENCES museums(id),

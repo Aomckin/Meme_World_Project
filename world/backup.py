@@ -35,8 +35,9 @@ def _check_world(db: sqlite3.Connection) -> None:
     with closing(sqlite3.connect(":memory:")) as reference:
         reference.executescript(SCHEMA)
         current = set(reference.execute(columns))
-        legacy = {row for row in current if row[0] != 'museum_profiles'}
-        if set(db.execute(columns)) not in (current, legacy):
+        before_holdings = {row for row in current if row[0] != 'public_holdings'}
+        legacy = {row for row in before_holdings if row[0] != 'museum_profiles'}
+        if set(db.execute(columns)) not in (current, before_holdings, legacy):
             raise ValueError("不是兼容的 World 数据库")
     if db.execute("PRAGMA integrity_check").fetchall() != [("ok",)] or db.execute("PRAGMA foreign_key_check").fetchone():
         raise ValueError("World 数据库完整性检查失败")

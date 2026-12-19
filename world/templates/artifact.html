@@ -8,7 +8,7 @@
       <div class="picture-frame frame-wood"><img src="/media/{{ item.id }}/original" alt="{{ item.title }}" width="{{ item.width }}" height="{{ item.height }}"></div>
     </div>
     <div>
-      <p class="eyebrow">{{ item.contributor }} 上传</p>
+      <p class="eyebrow">{% if item.is_holding %}<a href="/holdings">公共馆藏</a> #{{ item.id }} · {{ item.contributor }} 贡献{% else %}{{ '旧版公开' if item.is_public else '私人藏品' }} · {{ item.contributor }} 上传{% endif %}</p>
       <h1>{{ item.title }}</h1>
       <p class="muted">{{ item.width }} × {{ item.height }} 像素</p>
       <div class="actions">
