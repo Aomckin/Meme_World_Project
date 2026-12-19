@@ -21,6 +21,42 @@ const basicTip = $('.walk-tip').textContent, basicGuide = $('#guide p').textCont
 $('#capacity').value = compact;
 if (initial.has('scale')) $('#scale').value = initial.get('scale');
 
+// The same object stays live across room changes. Tuning never rebuilds the scene.
+const tuning = {};
+const sliders = document.querySelectorAll('#tuning input');
+for (const slider of sliders) {
+  const key = `meme-world.walk.${slider.name}`;
+  function update() {
+    tuning[slider.name] = slider.valueAsNumber / 100;
+    const text = `${slider.value}%`;
+    slider.nextElementSibling.value = text;
+    slider.setAttribute('aria-valuetext',text);
+  }
+  slider.oninput = update;
+  try {
+    const saved = Number(localStorage.getItem(key));
+    if (saved >= Number(slider.min) && saved <= Number(slider.max)) slider.value = saved;
+  } catch (error) {
+    if (error.name !== 'SecurityError') throw error;
+    console.warn('浏览器已禁用本地存储，漫游手感仅在本页生效。');
+  }
+  update();
+  slider.onchange = () => {
+    try { localStorage.setItem(key,slider.value); }
+    catch (error) {
+      if (!(error instanceof DOMException)) throw error;
+      console.warn('未能保存漫游手感：',error.name);
+    }
+  };
+}
+$('#tuning-reset').onclick = () => {
+  for (const slider of sliders) {
+    slider.value = slider.defaultValue;
+    slider.oninput();
+    slider.onchange();
+  }
+};
+
 function show() {
   const start = (room - 1) * capacity;
   scene?.destroy();
@@ -33,7 +69,7 @@ function show() {
   scene = styles[style](frame, {
     style, room, total:total(), items:works.slice(start, start + capacity), scale:scale / 100,
     open:inspect, next:() => travel(1, true), prev:() => travel(-1), active:()=>active,
-    enterFPS:()=>quiet(true),
+    tuning, enterFPS:()=>quiet(true),
   });
   stage.dataset.style = style;
   stage.dataset.room = room;
@@ -44,6 +80,9 @@ function show() {
   const isFree = freeMode();
   $('#capacity').parentElement.hidden = isFree;
   $('#reset').hidden = !isFree;
+  $('#tuning').hidden = !isFree;
+  $('#arrange').title = isFree ? '漫游手感与导览' : '试排与导览';
+  $('#arrange').setAttribute('aria-label',$('#arrange').title);
   $('#guide p').textContent = isFree ? '单击空白或按 H 进入 FPS 模式，移动鼠标转头。用中心点对准画作，单击靠近。近看时再点或按 Esc 退后。按 H 或 Esc 释放鼠标。WASD 行走，滚轮前后移动，Q 降 E 升，Shift 加速，R 回入口。触屏可滑动环顾、摇杆移动。' : basicGuide;
   $('.walk-tip').textContent = isFree ? '点击空白或按 H 进入 FPS　·　WASD 行走　·　点画靠近' : basicTip;
   $('#quiet').title = isFree ? 'FPS 鼠标环顾 · H' : '隐去控件 · H';

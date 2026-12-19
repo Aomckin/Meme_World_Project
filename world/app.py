@@ -153,7 +153,7 @@ def create_app(data_dir: Path | None = None) -> FastAPI:
         initialize(application.state.data)
         yield
 
-    app = FastAPI(title="Meme World", version="0.0.2", lifespan=lifespan, docs_url=None, redoc_url=None)
+    app = FastAPI(title="Meme World", version="0.0.3", lifespan=lifespan, docs_url=None, redoc_url=None)
     app.state.data = data
     app.state.vault_user_id = None
     app.state.vault = None

@@ -106,7 +106,8 @@ export function mount(stage,api) {
     wheel-=scroll;
     if (Math.abs(wheel)<.001) wheel=0;
     pose[3]+=(down('arrowright')-down('arrowleft'))*dt*1.35;
-    translate(speed[0]*dt,speed[1]*dt+scroll,speed[2]*dt);
+    const rate=api.tuning.speed;
+    translate(speed[0]*dt*rate,(speed[1]*dt+scroll)*rate,speed[2]*dt*rate);
   }
   function request() { if (!frame) frame=requestAnimationFrame(draw); }
   function draw(time) {
@@ -162,8 +163,9 @@ export function mount(stage,api) {
   function busy() { return before || document.querySelector('dialog[open]'); }
   function look(dx,dy) {
     if (busy() || tween || (!dx && !dy)) return;
-    pose[3]+=dx*.0022;
-    pose[4]=clamp(pose[4]-dy*.0022,-1.44,1.44);
+    const sensitivity=.0022*api.tuning.sensitivity;
+    pose[3]+=dx*sensitivity;
+    pose[4]=clamp(pose[4]-dy*sensitivity,-1.44,1.44);
     request();
   }
   function inspectCenter() {

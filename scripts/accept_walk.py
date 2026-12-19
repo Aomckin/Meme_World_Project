@@ -101,6 +101,7 @@ def check(browser, url, width, height, out):
         expect(page.locator('.walk-head')).to_be_hidden()
         page.locator('#restore').click()
         page.locator('#arrange').click()
+        expect(page.locator('#tuning')).to_be_hidden()
         page.locator('#capacity').select_option('2')
         expect(stage.locator('[data-art]')).to_have_count(2)
         page.locator('#scale').fill('75')

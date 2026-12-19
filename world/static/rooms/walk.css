@@ -50,7 +50,15 @@ a { color:inherit; }
 #guide h2, #closeup h2 { font:600 23px/1.3 var(--serif); margin:0; overflow-wrap:anywhere; }
 #guide p { font-size:14px; color:#d7cdbd; line-height:1.85; margin:10px 0 20px; }
 #guide small { font-size:12px; color:#c3b89e; }
+#tuning { display:grid; grid-template-columns:auto minmax(0,1fr) 4ch; align-items:center; column-gap:12px; padding:10px 0; margin-bottom:16px; border-block:1px solid #fff2; font-size:13px; }
+#tuning header { grid-column:1 / -1; }
+#tuning h3 { font-size:15px; margin:0; }
+#tuning-reset { color:#e1c38e; padding:6px 0; }
+#tuning-reset:hover { text-decoration:underline; }
+#tuning input { margin:0; width:100%; min-width:0; height:36px; accent-color:#debc7d; }
+#tuning output { justify-self:end; color:#f5d59c; font-variant-numeric:tabular-nums; }
 .walk-layout { display:grid; grid-template-columns:1fr 1fr; gap:16px; margin-bottom:14px; }
+#guide:has(#tuning:not([hidden])) .walk-layout { grid-template-columns:1fr; }
 .walk-layout label { display:grid; gap:7px; font-size:13px; min-width:0; }
 .walk-layout select, .walk-layout input { height:36px; min-width:0; width:100%; border-radius:6px; color:var(--ivory); accent-color:#debc7d; }
 #rooms { max-height:36dvh; overflow:auto; display:grid; gap:6px; grid-template-columns:repeat(auto-fill,minmax(51px,1fr)); margin:18px 0 0; }

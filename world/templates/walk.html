@@ -42,6 +42,15 @@
   <dialog id="guide">
     <header><h2>展厅导览</h2><button aria-label="关闭导览" data-close>×</button></header>
     <p>左右拖动或按 ← → 沿墙移动。点画作近看，点门或按 PageDown 前往下一厅。按 H 隐藏控件。</p>
+    <section id="tuning" aria-label="漫游手感" hidden>
+      <header><h3>漫游手感</h3><button id="tuning-reset" type="button">恢复默认</button></header>
+      <label for="move-speed">移动速度</label>
+      <input id="move-speed" name="speed" type="range" min="25" max="200" step="5" value="100">
+      <output for="move-speed">100%</output>
+      <label for="look-sensitivity">鼠标灵敏度</label>
+      <input id="look-sensitivity" name="sensitivity" type="range" min="25" max="200" step="5" value="100">
+      <output for="look-sensitivity">100%</output>
+    </section>
     <div class="walk-layout">
       <label>每厅展项<select id="capacity"><option value="2">2 件 · 留白</option><option value="4">4 件 · 舒展</option><option value="6" selected>6 件 · 丰富</option></select></label>
       <label>画幅大小<input type="range" id="scale" min="75" max="100" value="100" step="5"></label>

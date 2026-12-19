@@ -67,6 +67,47 @@ def check_fps(page, style, initial):
     print('PASS',style,'H, relative mouse, centre picking, resume, wheel, floor click and unlock',flush=True)
 
 
+def check_tuning(page, initial, touch):
+    page.locator('#right').click(); frames(page)
+    pose = page.evaluate(CAMERA)
+    assert pose[3:] != initial[3:]
+    page.locator('#arrange').click()
+    speed = page.get_by_role('slider', name='移动速度')
+    sensitivity = page.get_by_role('slider', name='鼠标灵敏度')
+    expect(speed).to_have_value('100')
+    expect(sensitivity).to_have_value('100')
+    assert page.locator('#guide').evaluate('el=>el.scrollWidth===el.clientWidth')
+    speed.fill('50'); sensitivity.fill('145'); sensitivity.press('ArrowRight')
+    expect(page.locator('#tuning output')).to_have_text(['50%','150%'])
+    page.keyboard.press('Escape'); frames(page)
+    assert page.evaluate(CAMERA) == pose
+    page.keyboard.press('r'); frames(page)
+    if not touch:
+        # A 120-unit notch normally covers .288 m. At 50%, it should cover half.
+        page.mouse.move(720,450); page.mouse.wheel(0,-120); frames(page,45)
+        moved = page.evaluate(CAMERA)
+        assert .13 < ((moved[2]-initial[2])**2 + (moved[0]-initial[0])**2)**.5 < .15
+        page.keyboard.press('h')
+        page.wait_for_function('document.pointerLockElement?.id === "room"')
+        page.mouse.move(820,450); frames(page)
+        turned = page.evaluate(CAMERA)
+        # 100 mouse counts at 150% should turn .33 radians, regardless of speed.
+        from math import atan2
+        yaw = atan2(turned[3],-turned[5]) - atan2(initial[3],-initial[5])
+        assert abs(yaw-.33) < .002, yaw
+        page.keyboard.press('h')
+        page.wait_for_function('document.pointerLockElement === null')
+    page.reload()
+    expect(page.locator('canvas.free-view')).to_have_attribute('data-loaded','30')
+    page.locator('#room-index').click()
+    expect(speed).to_have_value('50'); expect(sensitivity).to_have_value('150')
+    page.locator('#tuning-reset').click()
+    expect(page.locator('#tuning output')).to_have_text(['100%','100%'])
+    page.keyboard.press('Escape'); frames(page)
+    assert page.evaluate(CAMERA) == initial
+    print('PASS speed, FPS sensitivity, unchanged pose, reload and defaults', flush=True)
+
+
 def visit(browser, url, w, h, out):
     touch = w < 600
     page = browser.new_page(viewport={'width':w,'height':h},has_touch=touch,reduced_motion='reduce')
@@ -84,6 +125,7 @@ def visit(browser, url, w, h, out):
         frames(page)
         initial = page.evaluate(CAMERA)
         page.screenshot(path=str(out / f'{style}-{w}.png'))
+        check_tuning(page,initial,touch)
         if touch:
             pad = page.locator('.free-stick').bounding_box()
             x,y = pad['x']+pad['width']/2,pad['y']+pad['height']/2
