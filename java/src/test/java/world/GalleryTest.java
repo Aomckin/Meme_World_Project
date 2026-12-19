@@ -25,7 +25,7 @@ import static org.assertj.core.api.Assertions.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
-@SpringBootTest(properties = {"world.worker.enabled=false",
+@SpringBootTest(properties = {"world.worker.enabled=false", "world.redis.port=0", "world.upload.shared=false",
     "spring.datasource.url=jdbc:mysql://127.0.0.1:13317/world_java_test?connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true"})
 @AutoConfigureMockMvc
 class GalleryTest {
@@ -48,7 +48,9 @@ class GalleryTest {
         image = out.toByteArray();
     }
 
-    @BeforeEach @AfterEach void resetLabOnly() {
+    @BeforeEach @AfterEach void resetLabOnly() { resetTestSchema(db); }
+
+    static void resetTestSchema(JdbcTemplate db) {
         assertThat(db.queryForObject("SELECT CONCAT(DATABASE(),':',@@port,':',CURRENT_USER())", String.class))
             .isEqualTo("world_java_test:13317:world@127.0.0.1");
         for (String table : List.of("exhibit", "exhibition", "media_job", "upload_attempt", "collection_entry", "artifact", "asset")) {
@@ -329,8 +331,8 @@ class GalleryTest {
         int port = PreviewCacheTest.port();
         var server = PreviewCacheTest.server(port);
         server.start();
-        try (var cache = new Thumbnails(store, port)) {
-            var api = new GalleryApi(catalog, intake, store, jobs, cache);
+        try (var redis = World.redis(port)) {
+            var api = new GalleryApi(catalog, intake, store, jobs, new Thumbnails(store, redis), new UploadQuota(null, 30, 60000));
             byte[] bytes = api.media(id, "thumbnail").getBody();
             // Remove the test thumbnail so that only Redis can supply it.
             store.delete(catalog.media(id).thumbnail());

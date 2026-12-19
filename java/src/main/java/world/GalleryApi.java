@@ -16,8 +16,10 @@ class GalleryApi {
     private final PrivateStore store;
     private final MediaJobs jobs;
     private final Thumbnails previews;
+    private final UploadQuota quota;
 
-    GalleryApi(Catalog catalog, Intake intake, PrivateStore store, MediaJobs jobs, Thumbnails previews) {
+    GalleryApi(Catalog catalog, Intake intake, PrivateStore store, MediaJobs jobs, Thumbnails previews, UploadQuota quota) {
+        this.quota = quota;
         this.previews = previews;
         this.catalog = catalog;
         this.intake = intake;
@@ -27,8 +29,15 @@ class GalleryApi {
 
     @PostMapping("/api/contributions")
     Intake.Receipt contribute(Principal user, @RequestParam UUID requestId, @RequestParam String destination,
-                               @RequestParam String title, @RequestParam MultipartFile image) throws IOException {
+                               @RequestParam String title, @RequestParam MultipartFile image,
+                               jakarta.servlet.http.HttpServletResponse response) throws IOException {
         if (!destination.equals("public")) throw new Problem(422, "只接受明确的公共贡献。");
+        long wait = quota.acquire(user.getName());
+        if (wait > 0) {
+            long seconds = Math.ceilDiv(wait, 1000);
+            response.setHeader(HttpHeaders.RETRY_AFTER, Long.toString(seconds));
+            throw new Problem(429, "上传过于频繁，请在 " + seconds + " 秒后重试。");
+        }
         return intake.contribute(user.getName(), requestId, title, image.getBytes());
     }
 

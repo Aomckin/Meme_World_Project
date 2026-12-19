@@ -22,6 +22,7 @@ try {
         $base = "http://127.0.0.1:$port"
         $media = '../.runtime/browser-' + [guid]::NewGuid().ToString('N')
         $arguments = @('-jar','target/world-verify.jar',"--server.port=$port", "--world.media=$media",
+            '--world.redis.port=0', '--world.upload.shared=false', '--world.upload.limit=30', '--world.upload.window-ms=60000',
             '--spring.datasource.url=jdbc:mysql://127.0.0.1:13317/world_java_test?connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true')
         $proc = Start-Process -FilePath (Get-Command java.exe).Source -ArgumentList $arguments -PassThru -NoNewWindow
         $ready = $false
