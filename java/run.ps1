@@ -1,12 +1,22 @@
 #requires -Version 7.0
-param([switch]$NoBrowser, [switch]$Check, [switch]$Study)
+param([switch]$NoBrowser, [switch]$Check, [switch]$Study, [switch]$Choose)
 $ErrorActionPreference = 'Stop'
+if ($Choose) {
+    Write-Host '迷因世界 · 选择启动方式'
+    Write-Host '  1  普通展馆（收藏、布展和参观）'
+    Write-Host '  2  私人试展（本机 200 张原图）'
+    do {
+        $selection = Read-Host '输入 1 或 2 后按回车，直接回车退出'
+        if ([string]::IsNullOrWhiteSpace($selection)) { return }
+    } until ($selection.Trim() -in '1','2')
+    $Study = $selection.Trim() -eq '2'
+}
 Push-Location $PSScriptRoot
 $owned = $false
 $proc = $null
 try {
     if ([Net.NetworkInformation.IPGlobalProperties]::GetIPGlobalProperties().GetActiveTcpListeners().Port -contains 8012) {
-        throw 'Port 8012 is occupied. Close the other Java demo first.'
+        throw '端口 8012 已被占用。如果已经开馆，请先在原启动窗口按 Ctrl+C 停止，再重新打开。'
     }
     $env:WORLD_STUDY_TICKET = $null
     if ($Study -and ($NoBrowser -or $Check)) { throw 'A private study requires a local browser.' }
