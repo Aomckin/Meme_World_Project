@@ -6,6 +6,8 @@
   <title>公共馆藏 · 迷因世界</title>
   <link rel="stylesheet" href="/world.css">
   <script defer src="/world.js"></script>
+  <script defer src="/exhibitions.js"></script>
+  <link rel="stylesheet" href="/exhibitions.css">
 </head>
 <body>
   <header>
@@ -14,6 +16,7 @@
       <nav aria-label="展馆导航">
         <button data-room="public" aria-current="page">公共馆藏</button>
         <button data-room="mine" hidden>我的收藏</button>
+        <button data-room="exhibitions">主题展览</button>
         <button data-room="admin" hidden>馆藏管理</button>
       </nav>
       <div class="account"><span id="identity"></span><button id="session" disabled>登录</button></div>
@@ -26,6 +29,7 @@
         <h1 id="title">公共馆藏</h1>
         <p id="summary">每件原作只入藏一次，每个人都能留下自己的注解。</p>
         <button class="primary" id="contribute" disabled>＋　贡献作品</button>
+        <button class="primary" id="new-exhibition" hidden>新建展览</button>
       </div>
       <svg class="hall" viewBox="0 0 480 230" aria-hidden="true">
         <defs>
@@ -57,6 +61,13 @@
     <noscript>请启用 JavaScript 后访问本馆。</noscript>
     <p id="message" role="status"></p>
     <section id="works" aria-label="作品列表"></section>
+    <section id="exhibition-space" hidden aria-label="展厅">
+      <div class="row exhibition-tools">
+        <button class="text" id="back-exhibitions">←　全部展览</button>
+        <button class="text" id="refresh-exhibition">↻　刷新展览</button>
+      </div>
+      <div id="exhibition-page"></div>
+    </section>
     <details id="queue" hidden>
       <summary>后台任务 · 最近 100 条</summary>
       <p>缩略图和多余副本清理独立执行。连续三次失败后，将在这里等待人工重试。</p>
@@ -89,6 +100,82 @@
     </form>
   </dialog>
 
+  <template id="exhibition-listing">
+    <article class="exhibition-card">
+      <div class="poster"><img loading="lazy" alt=""><span aria-hidden="true" hidden>空厅</span></div>
+      <div class="caption">
+        <div class="row"><small class="number"></small><small class="visibility"></small></div>
+        <h3></h3><p class="credit"></p><p class="short-intro"></p>
+        <button class="visit-exhibition text"></button>
+      </div>
+    </article>
+  </template>
+  <template id="exhibition-editor">
+    <form id="exhibition-form" autocomplete="off">
+      <div class="eyebrow">CURATOR’S STUDIO　／　策展工作台</div>
+      <h1>新建展览</h1>
+      <p>先保存为仅自己可见的展览。预览满意后，再决定是否公开。</p>
+      <div class="exhibition-fields">
+        <label>展览名称<input name="title" maxlength="80" required placeholder="为这次相遇起个名字"></label>
+        <label>展览序言<textarea name="intro" rows="3" maxlength="500" placeholder="写给观众的话，选填"></textarea></label>
+      </div>
+      <div class="studio">
+        <section>
+          <h2>从我的收藏选图</h2>
+          <p>点选一至三十件作品，首件作为封面。</p>
+          <div id="picker"></div>
+          <button type="button" id="find-art" hidden>去公共馆藏挑选作品</button>
+        </section>
+        <section>
+          <div class="row"><h2>上墙顺序</h2><span class="number" id="selection-count" aria-live="polite"></span></div>
+          <p>铭牌面向观众，独立于收藏中的私人备注。</p>
+          <div id="lineup"></div>
+          <p id="blank-wall" class="empty">选中的作品会按顺序陈列在这里。</p>
+        </section>
+      </div>
+      <div class="studio-actions">
+        <p id="replacement-note" hidden>下架等原因可能使部分原展项暂时隐藏。保存会用当前清单完整替换原展项，未显示的展项也会移除。若想保留，请返回而不保存。</p>
+        <button type="submit" class="primary" id="save-exhibition" disabled>保存并预览</button>
+      </div>
+    </form>
+  </template>
+  <template id="exhibition-entry">
+    <article class="placement">
+      <div class="placed-art"><img loading="lazy" alt=""></div>
+      <div class="placement-fields">
+        <small class="number"></small><h3></h3>
+        <label>画框<select name="frame"><option value="walnut">胡桃木</option><option value="ivory">象牙白</option><option value="black">墨黑</option></select></label>
+        <label>铭牌<textarea name="caption" rows="2" maxlength="200" placeholder="关于这件作品，最多 200 字"></textarea></label>
+        <div class="placement-actions"><button type="button" class="move-up">上移</button><button type="button" class="move-down">下移</button><button type="button" class="unpick text danger">移出展览</button></div>
+      </div>
+    </article>
+  </template>
+  <template id="exhibition-detail">
+    <section id="exhibition-view" aria-labelledby="exhibition-title">
+      <div class="exhibition-heading">
+        <div class="eyebrow"></div>
+        <h1 id="exhibition-title"></h1>
+        <p class="credit"></p>
+        <p class="introduction"></p>
+        <a id="exhibition-link" target="_blank" rel="noopener" hidden>本场展览链接 ↗</a>
+        <div class="owner-actions" hidden>
+          <button id="edit-exhibition">编辑展览</button>
+          <button id="publish-exhibition" class="primary">公开展览</button>
+          <button id="withdraw-exhibition" class="danger">撤回展览</button>
+        </div>
+      </div>
+      <div id="wall"></div>
+    </section>
+  </template>
+  <template id="exhibit-template">
+    <article class="exhibit">
+      <a class="frame" target="_blank" rel="noopener"><img loading="lazy" alt=""><span hidden></span></a>
+      <div class="caption">
+        <small class="number"></small><h3></h3><p class="credit"></p><p class="plaque"></p>
+        <div class="links"><a class="original" target="_blank" rel="noopener">查看原图 ↗</a><button class="collect" hidden>加入收藏</button></div>
+      </div>
+    </article>
+  </template>
   <template id="artwork">
     <article>
       <a class="frame" target="_blank" rel="noopener"><img loading="lazy" alt=""><span hidden></span></a>

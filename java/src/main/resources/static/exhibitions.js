@@ -1,0 +1,186 @@
+'use strict';
+
+const stage = $('#exhibition-page');
+const clone = selector => $(selector).content.firstElementChild.cloneNode(true);
+
+function galleryMode(detail) {
+  $('.intro').hidden = $('.bar').hidden = works.hidden = detail;
+  $('#exhibition-space').hidden = !detail;
+  stage.replaceChildren();
+}
+
+function setPicture(img, id, title) {
+  img.alt = title;
+  img.onerror = () => {
+    if (img.src.endsWith('/thumbnail')) img.src = `/media/${id}/original`;
+    else img.alt = '作品暂不可用';
+  };
+  img.src = `/media/${id}/thumbnail`;
+}
+
+function exhibitionList(entries) {
+  $('#count').textContent = `展览目录　·　${entries.length} 场`;
+  if (!entries.length) {
+    const empty = document.createElement('p');
+    empty.className = 'empty';
+    empty.textContent = user && !user.admin ? '展厅还是空的。从你的收藏里选几件作品，办第一场展吧。' : '这里还没有公开的展览。';
+    works.append(empty);
+  }
+  for (const show of entries) {
+    const card = createCard('#exhibition-listing', show);
+    const cover = card.querySelector('img');
+    if (show.coverId) setPicture(cover, show.coverId, show.title);
+    else {
+      cover.hidden = true;
+      card.querySelector('.poster span').hidden = false;
+    }
+    card.querySelector('.visibility').textContent = show.published ? '公开展出' : '仅自己可见';
+    card.querySelector('.credit').textContent = `策展人　${show.owner}　·　${show.count} 件作品`;
+    card.querySelector('.short-intro').textContent = show.intro;
+    const button = card.querySelector('.visit-exhibition');
+    button.textContent = show.published ? '进入展厅　→' : '预览与编辑　→';
+    button.onclick = () => run(button, () => visit(show.id));
+    works.append(card);
+  }
+}
+
+$('#new-exhibition').onclick = e => run(e.currentTarget, () => studio());
+$('#back-exhibitions').onclick = e => run(e.currentTarget, () => show('exhibitions'));
+
+async function studio(draft) {
+  const collection = await api('/api/collection');
+  galleryMode(true);
+  $('#refresh-exhibition').hidden = true;
+  stage.append(clone('#exhibition-editor'));
+  const form = $('#exhibition-form');
+  const lineup = $('#lineup');
+  const save = $('#save-exhibition');
+  const choices = new Map();
+  if (draft) {
+    form.querySelector('h1').textContent = '编辑展览';
+    form.elements.title.value = draft.title;
+    form.elements.intro.value = draft.intro;
+    $('#replacement-note').hidden = false;
+  }
+  function refresh() {
+    const count = lineup.childElementCount;
+    $('#selection-count').textContent = `${count} / 30`;
+    $('#blank-wall').hidden = count > 0;
+    save.disabled = !count;
+    for (const choice of choices.values()) choice.disabled = count >= 30;
+    Array.from(lineup.children).forEach((row, index) => {
+      row.querySelector('.number').textContent = index ? `NO. ${index+1}` : 'NO. 1　／　封面';
+      row.querySelector('.move-up').disabled = index === 0;
+      row.querySelector('.move-down').disabled = index === count-1;
+      choices.get(Number(row.dataset.id)).disabled = true;
+    });
+  }
+  function add(item, placement) {
+    const row = clone('#exhibition-entry');
+    row.dataset.id = item.id;
+    row.querySelector('h3').textContent = item.title;
+    setPicture(row.querySelector('img'), item.id, item.title);
+    row.querySelector('textarea').value = placement?.caption || '';
+    row.querySelector('select').value = placement?.frame || 'walnut';
+    row.querySelector('.move-up').onclick = () => { row.previousElementSibling.before(row); refresh(); };
+    row.querySelector('.move-down').onclick = () => { row.nextElementSibling.after(row); refresh(); };
+    row.querySelector('.unpick').onclick = () => { row.remove(); refresh(); };
+    lineup.append(row);
+    refresh();
+  }
+  for (const item of collection) {
+    const pick = document.createElement('button');
+    pick.type = 'button';
+    pick.dataset.id = item.id;
+    const img = document.createElement('img');
+    img.loading = 'lazy';
+    setPicture(img, item.id, '');
+    pick.append(img, item.title);
+    pick.onclick = () => add(item);
+    choices.set(item.id, pick);
+    $('#picker').append(pick);
+  }
+  if (!collection.length) {
+    $('#find-art').hidden = false;
+    $('#find-art').onclick = e => run(e.currentTarget, () => show('public'));
+  }
+  for (const placement of draft?.items || []) {
+    const item = collection.find(entry => entry.id === placement.artifactId);
+    if (item) add(item, placement);
+  }
+  refresh();
+  form.onsubmit = event => {
+    event.preventDefault();
+    if (save.disabled) return;
+    run(save, async () => {
+      const data = {title: form.elements.title.value, intro: form.elements.intro.value,
+        items: Array.from(lineup.children, row => ({artifactId: Number(row.dataset.id),
+          frame: row.querySelector('select').value, caption: row.querySelector('textarea').value}))};
+      const saved = draft ? await api(`/api/exhibitions/${draft.id}`, 'PUT', data) : await api('/api/exhibitions', 'POST', data);
+      await visit(saved.id);
+    });
+  };
+  window.scrollTo(0, 0);
+  form.elements.title.focus();
+}
+
+async function visit(id) {
+  galleryMode(true);
+  const refresh = $('#refresh-exhibition');
+  refresh.hidden = false;
+  refresh.onclick = () => run(refresh, () => visit(id));
+  const path = `/api/exhibitions/${id}`;
+  const url = `/?exhibition=${id}`;
+  history.replaceState(null, '', url);
+  const show = await api(path);
+  const canCollect = user && !user.admin;
+  const owned = new Set(canCollect ? (await api('/api/collection')).map(entry => entry.id) : []);
+  stage.append(clone('#exhibition-detail'));
+  $('#exhibition-view').dataset.id = id;
+  $('#exhibition-title').textContent = show.title;
+  document.title = `${show.title} · 迷因世界`;
+  $('#exhibition-view .eyebrow').textContent = show.published ? 'ON VIEW　／　公开展出' : 'PREVIEW　／　仅自己可见';
+  $('#exhibition-view .credit').textContent = `策展人　${show.owner}　·　${show.items.length} 件作品`;
+  $('#exhibition-view .introduction').textContent = show.intro;
+  if (show.published) {
+    $('#exhibition-link').href = url;
+    $('#exhibition-link').hidden = false;
+  }
+  if (user?.username === show.owner) {
+    $('.owner-actions').hidden = false;
+    $('#edit-exhibition').hidden = $('#publish-exhibition').hidden = show.published;
+    $('#withdraw-exhibition').hidden = !show.published;
+    $('#edit-exhibition').onclick = e => run(e.currentTarget, () => studio(show));
+    const action = show.published ? 'withdraw' : 'publish';
+    const button = $(`#${action}-exhibition`);
+    button.onclick = () => {
+      if (!confirm(show.published ? '撤回展览？收藏与公共作品仍然保留。' : '公开展览？所有人都能看到展名、序言、作品和铭牌，私人备注不会公开。')) return;
+      run(button, async () => { await api(`${path}/${action}`, 'POST'); await visit(id); });
+    };
+  }
+  if (!show.items.length) $('#wall').textContent = '目前没有可展示的作品。';
+  show.items.forEach((item, index) => {
+    const card = createCard('#exhibit-template', {...item, id: item.artifactId});
+    card.dataset.frame = item.frame;
+    card.querySelector('.number').textContent = `NO. ${String(index + 1).padStart(2,'0')}`;
+    card.querySelector('.credit').textContent = `贡献者　${item.contributor}`;
+    card.querySelector('.plaque').textContent = item.caption;
+    card.querySelector('.frame').href = card.querySelector('.original').href = `/media/${item.artifactId}/original`;
+    setPicture(card.querySelector('img'), item.artifactId, item.title);
+    const button = card.querySelector('.collect');
+    button.hidden = !canCollect;
+    if (owned.has(item.artifactId)) {
+      button.textContent = '已收藏';
+      button.disabled = true;
+    }
+    button.onclick = () => run(button, async () => {
+      await api(`/api/collection/${item.artifactId}`, 'POST');
+      const done = document.createElement('small');
+      done.className = 'collect';
+      done.textContent = '已收藏';
+      button.replaceWith(done);
+    });
+    $('#wall').append(card);
+  });
+  window.scrollTo(0, 0);
+}

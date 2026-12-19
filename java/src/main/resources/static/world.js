@@ -4,7 +4,8 @@ const $ = selector => document.querySelector(selector);
 const rooms = {
   public: ['01　／　PUBLIC ARCHIVE', '公共馆藏', '每件原作只入藏一次，每个人都能留下自己的注解。', '/api/holdings'],
   mine: ['02　／　MY COLLECTION', '我的收藏', '备注仅自己可见。移除收藏不会撤回公共作品。', '/api/collection'],
-  admin: ['03　／　REGISTRAR', '馆藏管理', '下架后暂停展示与下载，保留收藏和备注，恢复后重新开放。', '/api/admin/holdings'],
+  exhibitions: ['03　／　EXHIBITIONS', '主题展览', '挑几件收藏，写一段序言，让别人也能逛逛你的展墙。', '/api/exhibitions'],
+  admin: ['04　／　REGISTRAR', '馆藏管理', '下架后暂停展示与下载，保留收藏和备注，恢复后重新开放。', '/api/admin/holdings'],
 };
 const works = $('#works');
 const login = $('#login');
@@ -90,7 +91,10 @@ function selectRoom(next) {
   $('#eyebrow').textContent = code;
   $('#title').textContent = name;
   $('#summary').textContent = summary;
-  $('#contribute').hidden = !!user?.admin;
+  galleryMode(false);
+  if (location.search) history.replaceState(null, '', '/');
+  $('#new-exhibition').hidden = room !== 'exhibitions' || !user || user.admin;
+  $('#contribute').hidden = !!user?.admin || room === 'exhibitions';
   for (const button of document.querySelectorAll('nav button')) {
     if (button.dataset.room === room) button.setAttribute('aria-current', 'page');
     else button.removeAttribute('aria-current');
@@ -141,7 +145,7 @@ function editor(item) {
     });
   };
   remove.onclick = () => {
-    if (!confirm(`移除《${item.title}》和我的备注？公共作品和其他人的收藏不受影响。`)) return;
+    if (!confirm(`移除《${item.title}》和我的备注？它也会从我的所有展览中移出。公共作品和其他人的收藏不受影响。`)) return;
     run(remove, async () => {
       await api(path, 'DELETE');
       noteForm.closest('article').remove();
@@ -255,6 +259,7 @@ async function show(next) {
   selectRoom(next);
   try {
     const items = await api(rooms[room][3]);
+    if (room === 'exhibitions') return exhibitionList(items);
     if (room === 'admin') await showJobs();
     const saved = room === 'public' && user && !user.admin ? await api('/api/collection') : [];
     const ids = new Set(saved.map(item => item.id));
@@ -359,7 +364,11 @@ form.onsubmit = event => {
   });
 };
 
-run($('#refresh'), async () => {
+document.addEventListener('DOMContentLoaded', () => run($('#refresh'), async () => {
   setUser(await api('/api/me'));
-  await show('public');
-});
+  const id = new URLSearchParams(location.search).get('exhibition');
+  if (/^[1-9]\d*$/.test(id)) {
+    selectRoom('exhibitions');
+    await visit(id);
+  } else await show('public');
+}));

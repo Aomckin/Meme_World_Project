@@ -16,12 +16,12 @@ try {
         $owned = $true
     }
     Write-Host 'JUnit resets only world_java_test on 127.0.0.1:13317. Do not run in parallel.'
-    & .\mvnw.cmd -ntp -B package
+    & .\mvnw.cmd -ntp -B '-Dworld.jar.name=world-verify' package
     if ($LASTEXITCODE) { throw 'Java regression failed.' }
     if ($Python) {
         $base = "http://127.0.0.1:$port"
         $media = '../.runtime/browser-' + [guid]::NewGuid().ToString('N')
-        $arguments = @('-jar','target/world-java.jar',"--server.port=$port", "--world.media=$media",
+        $arguments = @('-jar','target/world-verify.jar',"--server.port=$port", "--world.media=$media",
             '--spring.datasource.url=jdbc:mysql://127.0.0.1:13317/world_java_test?connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true')
         $proc = Start-Process -FilePath (Get-Command java.exe).Source -ArgumentList $arguments -PassThru -NoNewWindow
         $ready = $false

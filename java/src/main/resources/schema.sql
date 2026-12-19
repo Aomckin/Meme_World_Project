@@ -24,6 +24,29 @@ CREATE TABLE IF NOT EXISTS collection_entry (
   FOREIGN KEY (artifact_id) REFERENCES artifact(id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
+CREATE TABLE IF NOT EXISTS exhibition (
+  id BIGINT PRIMARY KEY AUTO_INCREMENT,
+  owner VARCHAR(32) NOT NULL,
+  title VARCHAR(80) NOT NULL,
+  intro VARCHAR(500) NOT NULL DEFAULT '',
+  published BOOLEAN NOT NULL DEFAULT FALSE,
+  UNIQUE (owner, id),
+  INDEX public_shows(published, id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS exhibit (
+  exhibition_id BIGINT NOT NULL,
+  owner VARCHAR(32) NOT NULL,
+  artifact_id BIGINT NOT NULL,
+  position_no INT NOT NULL,
+  caption VARCHAR(200) NOT NULL DEFAULT '',
+  frame ENUM('walnut','ivory','black') NOT NULL,
+  PRIMARY KEY (exhibition_id, artifact_id),
+  UNIQUE (exhibition_id, position_no),
+  FOREIGN KEY (owner, exhibition_id) REFERENCES exhibition(owner, id),
+  FOREIGN KEY (owner, artifact_id) REFERENCES collection_entry(username, artifact_id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
 CREATE TABLE IF NOT EXISTS upload_attempt (
   username VARCHAR(32) NOT NULL,
   request_id CHAR(36) CHARACTER SET ascii NOT NULL,

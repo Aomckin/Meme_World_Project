@@ -51,7 +51,7 @@ class GalleryTest {
     @BeforeEach @AfterEach void resetLabOnly() {
         assertThat(db.queryForObject("SELECT CONCAT(DATABASE(),':',@@port,':',CURRENT_USER())", String.class))
             .isEqualTo("world_java_test:13317:world@127.0.0.1");
-        for (String table : List.of("media_job", "upload_attempt", "collection_entry", "artifact", "asset")) {
+        for (String table : List.of("exhibit", "exhibition", "media_job", "upload_attempt", "collection_entry", "artifact", "asset")) {
             db.update("DELETE FROM world_java_test." + table);
         }
     }
@@ -222,6 +222,105 @@ class GalleryTest {
         return (MockHttpSession)web.perform(post("/api/login").header("X-World-Client", "java-mvp")
                 .contentType("application/json").content("{\"username\":\"" + username + "\",\"password\":\"" + password + "\"}"))
             .andExpect(status().isOk()).andReturn().getRequest().getSession();
+    }
+
+    private String draft(long id) {
+        return """
+            {"title":"夜间列车","intro":"请在这里等一会儿。","items":[{"artifactId":%d,"caption":"月升","frame":"ivory"}]}
+            """.formatted(id);
+    }
+
+    private String createShow(MockHttpSession owner, long id) throws Exception {
+        var result = web.perform(post("/api/exhibitions").session(owner).header("X-World-Client", "java-mvp")
+                .contentType("application/json").content(draft(id))).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsByteArray();
+        return "/api/exhibitions/" + new com.fasterxml.jackson.databind.ObjectMapper().readTree(result).get("id").asLong();
+    }
+
+    @Test void privateWallRequiresOwnerAndExplicitPublication() throws Exception {
+        var owner = login("curator", "gallery-a");
+        var other = login("visitor", "gallery-b");
+        long art = intake.contribute("curator", UUID.randomUUID(), "原图", image).artifactId();
+        catalog.edit("curator", art, "NOT_FOR_DISPLAY");
+        String path = createShow(owner, art);
+        web.perform(get("/api/exhibitions")).andExpect(content().json("[]"));
+        web.perform(get("/api/exhibitions").session(other)).andExpect(content().json("[]"));
+        web.perform(get(path)).andExpect(status().isNotFound());
+        web.perform(get(path).session(other)).andExpect(status().isNotFound());
+        web.perform(get(path).session(owner)).andExpect(jsonPath("$.published").value(false))
+            .andExpect(jsonPath("$.items[0].caption").value("月升"));
+        for (String command : List.of("publish", "withdraw")) {
+            web.perform(post(path+"/"+command).session(other).header("X-World-Client","java-mvp")).andExpect(status().isNotFound());
+        }
+        web.perform(put(path).session(other).header("X-World-Client","java-mvp").contentType("application/json").content(draft(art)))
+            .andExpect(status().isNotFound());
+        web.perform(post(path+"/publish").header("X-World-Client","java-mvp")).andExpect(status().isUnauthorized());
+        web.perform(post(path+"/publish").session(owner).header("X-World-Client","java-mvp")).andExpect(status().isOk());
+        web.perform(get(path)).andExpect(status().isOk()).andExpect(jsonPath("$.items[0].artifactId").value(art))
+            .andExpect(jsonPath("$.items[0].note").doesNotExist())
+            .andExpect(content().string(org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("NOT_FOR_DISPLAY"))));
+        web.perform(put(path).session(owner).header("X-World-Client","java-mvp").contentType("application/json").content(draft(art)))
+            .andExpect(status().isConflict());
+        web.perform(post("/api/collection/"+art).session(other).header("X-World-Client","java-mvp")).andExpect(status().isOk());
+        web.perform(post(path+"/withdraw").session(owner).header("X-World-Client","java-mvp")).andExpect(status().isOk());
+        web.perform(get(path).session(other)).andExpect(status().isNotFound());
+        assertThat(catalog.collection("visitor").getFirst().note()).isEmpty();
+        assertThat(catalog.collection("curator").getFirst().note()).isEqualTo("NOT_FOR_DISPLAY");
+    }
+
+    @Test void publishingRechecksAllPiecesAndSuspensionHidesThePlaqueAndCover() throws Exception {
+        var owner = login("curator", "gallery-a");
+        long art = intake.contribute("curator", UUID.randomUUID(), "上弦月", image).artifactId();
+        String path = createShow(owner, art);
+        db.update("UPDATE artifact SET active=FALSE WHERE id=?", art);
+        web.perform(post(path+"/publish").session(owner).header("X-World-Client","java-mvp")).andExpect(status().isConflict());
+        web.perform(get(path)).andExpect(status().isNotFound());
+        db.update("UPDATE artifact SET active=TRUE WHERE id=?", art);
+        web.perform(post(path+"/publish").session(owner).header("X-World-Client","java-mvp")).andExpect(status().isOk());
+        db.update("UPDATE artifact SET active=FALSE WHERE id=?", art);
+        web.perform(get(path)).andExpect(jsonPath("$.items").isEmpty());
+        web.perform(get("/api/exhibitions")).andExpect(jsonPath("$[0].count").value(0)).andExpect(jsonPath("$[0].coverId").isEmpty());
+        db.update("UPDATE artifact SET active=TRUE WHERE id=?", art);
+        web.perform(get(path)).andExpect(jsonPath("$.items[0].frame").value("ivory"));
+        catalog.collect("visitor", art);
+        String other = createShow(login("visitor", "gallery-b"), art);
+        catalog.remove("curator", art);
+        catalog.collect("curator", art);
+        web.perform(get(path)).andExpect(jsonPath("$.items").isEmpty());
+        web.perform(get(other).session(login("visitor", "gallery-b"))).andExpect(jsonPath("$.items[0].artifactId").value(art));
+        assertThat(count("exhibit")).isOne();
+        assertThat(count("artifact")).isOne();
+    }
+
+    @Test void draftReplacementIsAtomicAndOrderingIsIndependentOfArtifactId() throws Exception {
+        var owner = login("curator", "gallery-a");
+        long first = intake.contribute("curator", UUID.randomUUID(), "甲", image).artifactId();
+        var secondImage = new ByteArrayOutputStream();
+        ImageIO.write(new BufferedImage(12, 8, BufferedImage.TYPE_INT_RGB), "png", secondImage);
+        long second = intake.contribute("visitor", UUID.randomUUID(), "乙", secondImage.toByteArray()).artifactId();
+        String path = createShow(owner, first);
+        String ordered = """
+            {"title":"月台","intro":"二号线","items":[{"artifactId":%d,"caption":"夜","frame":"black"},
+            {"artifactId":%d,"caption":"昼","frame":"walnut"}]}
+            """.formatted(second, first);
+        web.perform(put(path).session(owner).header("X-World-Client","java-mvp").contentType("application/json").content(ordered))
+            .andExpect(status().isConflict());
+        web.perform(get(path).session(owner)).andExpect(jsonPath("$.title").value("夜间列车"))
+            .andExpect(jsonPath("$.items[0].caption").value("月升"));
+        catalog.collect("curator", second);
+        for (String invalid : List.of(ordered.replace("black", "blue"), ordered.replace(":"+second+",", ":"+first+","),
+                "{\"title\":\"空展\",\"intro\":\"\",\"items\":[]}")) {
+            web.perform(put(path).session(owner).header("X-World-Client","java-mvp").contentType("application/json").content(invalid))
+                .andExpect(status().isUnprocessableEntity());
+        }
+        web.perform(put(path).session(owner).header("X-World-Client","java-mvp").contentType("application/json").content(ordered))
+            .andExpect(status().isOk());
+        web.perform(get(path).session(owner)).andExpect(jsonPath("$.items[0].artifactId").value(second))
+            .andExpect(jsonPath("$.items[1].artifactId").value(first)).andExpect(jsonPath("$.items[1].caption").value("昼"));
+        web.perform(get("/api/exhibitions").session(owner)).andExpect(jsonPath("$[0].coverId").value(second));
+        db.update("UPDATE artifact SET active=FALSE WHERE id=?", second);
+        web.perform(get("/api/exhibitions").session(owner)).andExpect(jsonPath("$[0].coverId").value(first));
+        web.perform(post(path+"/publish").session(owner).header("X-World-Client","java-mvp")).andExpect(status().isConflict());
     }
 
     @Test void warmRedisPreviewStillRequiresLiveVisibility() throws Exception {

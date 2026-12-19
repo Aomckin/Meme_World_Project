@@ -134,13 +134,20 @@ def concurrent_uploads(url, a, b):
     import json
 
     data = BytesIO()
-    Image.new('RGB', (72, 96), 'navy').save(data, 'PNG')
+    second = Image.new('RGB', (560, 680), '#e4c895')
+    sky = ImageDraw.Draw(second)
+    sky.ellipse((110, 72, 450, 412), fill='#bd5d3d')
+    sky.polygon([(0, 260), (350, 450), (560, 300), (560, 680), (0, 680)], fill='#4e7566')
+    sky.polygon([(0, 420), (120, 363), (560, 522), (560, 680), (0, 680)], fill='#24413a')
+    for x in [106, 175, 348, 453]:
+        sky.polygon([(x, 425-x//4), (x-40, 560-x//4), (x+42, 560-x//4)], fill='#173031')
+    second.save(data, 'PNG')
     cookies = ['; '.join(f"{c['name']}={c['value']}" for c in page.context.cookies(url)) for page in (a, b)]
     gate = Barrier(20, timeout=12)
 
     def send(i):
         boundary = uuid4().hex
-        fields = {'requestId': str(uuid4()), 'title': 'two accounts, one work', 'destination': 'public'}
+        fields = {'requestId': str(uuid4()), 'title': '松林落日', 'destination': 'public'}
         payload = ''.join(f'--{boundary}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'
                           for k, v in fields.items()).encode()
         payload += (f'--{boundary}\r\nContent-Disposition: form-data; name="image"; filename="test.png"\r\n'
@@ -162,6 +169,87 @@ def concurrent_uploads(url, a, b):
         entries = page.request.get(url + '/api/collection').json()
         assert sum(row['id'] in ids for row in entries) == 1
     print('PASS HTTP: 20 并发贡献，1 次新建，19 次复用，两个账号均仅新增 1 条收藏。')
+    return ids.pop()
+
+
+def exhibition(a, b, admin, url, moon, forest, screenshots):
+    # Reset A's first collection and leave B with a piece to collect from the wall.
+    headers = {'X-World-Client': 'java-mvp'}
+    assert a.request.post(f'{url}/api/collection/{moon}', headers=headers).ok
+    assert a.request.put(f'{url}/api/collection/{moon}', headers=headers, data={'note': NOTE_A}).ok
+    assert b.request.delete(f'{url}/api/collection/{forest}', headers=headers).ok
+    button(a, '主题展览').click()
+    a.locator('#new-exhibition').click()
+    form = a.locator('#exhibition-form')
+    form.locator('[name=title]').fill('等到月亮上山')
+    form.locator('[name=intro]').fill('沿着暮色穿过松林，在最后一班车到来之前，看一眼天边。')
+    for number in [forest, moon]:
+        form.locator(f'#picker [data-id="{number}"]').click()
+    night = form.locator(f'#lineup [data-id="{moon}"]')
+    night.locator('.move-up').click()
+    night.locator('[name=frame]').select_option('black')
+    night.locator('[name=caption]').fill('月台上，第一位旅客在等谁？')
+    day = form.locator(f'#lineup [data-id="{forest}"]')
+    day.locator('[name=frame]').select_option('ivory')
+    day.locator('[name=caption]').fill('山的另一边，太阳还没落下。')
+    form.locator('#save-exhibition').click()
+    view = a.locator('#exhibition-view')
+    expect(view).to_contain_text('仅自己可见')
+    sid = view.get_attribute('data-id')
+    path = f'{url}/api/exhibitions/{sid}'
+    assert b.request.get(path).status == 404
+    assert not b.request.get(url + '/api/exhibitions').json()
+    expect(a.locator('#wall .exhibit').first).to_have_attribute('data-id', str(moon))
+    expect(a.locator('#wall .exhibit').first).to_have_attribute('data-frame', 'black')
+    a.locator('#edit-exhibition').click()
+    expect(night.locator('[name=caption]')).to_have_value('月台上，第一位旅客在等谁？')
+    day.locator('[name=caption]').fill('另一边的太阳，还没落下。')
+    form.locator('#save-exhibition').click()
+    expect(view).to_contain_text('另一边的太阳，还没落下。')
+    confirm(a, '公开展览')
+    expect(a.locator('#withdraw-exhibition')).to_be_visible()
+    assert NOTE_A not in b.request.get(path).text()
+    link = a.locator('#exhibition-link').evaluate('link => link.href')
+    guest = a.context.browser.new_page(viewport={'width': 390, 'height': 820})
+    guest.goto(link)
+    expect(guest.locator('#wall .exhibit')).to_have_count(2)
+    expect(guest.locator('#withdraw-exhibition')).to_be_hidden()
+    assert guest.request.get(url + '/api/me').status == 401
+    button(b, '主题展览').click()
+    b.locator(f'.exhibition-card[data-id="{sid}"] .visit-exhibition').click()
+    expect(b.locator('#wall .exhibit')).to_have_count(2)
+    expect(b.locator('#wall .plaque').first).to_have_text('月台上，第一位旅客在等谁？')
+    expect(b.locator('#withdraw-exhibition')).to_be_hidden()
+    b.wait_for_function("[...document.querySelectorAll('#wall img')].every(i => i.naturalWidth > 0)")
+    assert b.evaluate('document.documentElement.scrollWidth <= innerWidth')
+    if screenshots:
+        b.screenshot(path=TARGET / 'exhibition-mobile.png', full_page=True)
+        b.set_viewport_size({'width': 1440, 'height': 1024})
+        b.screenshot(path=TARGET / 'exhibition.png', full_page=True)
+    piece = b.locator(f'#wall .exhibit[data-id="{forest}"]')
+    piece.locator('.collect').click()
+    expect(piece.locator('.collect')).to_have_text('已收藏')
+    assert len(b.request.get(url+'/api/collection').json()) == 2
+    assert admin.request.post(f'{url}/api/admin/holdings/{moon}/suspend', headers=headers).ok
+    b.locator('#refresh-exhibition').click()
+    expect(b.locator('#wall .exhibit')).to_have_count(1)
+    assert b.request.get(url + '/api/exhibitions').json()[0]['coverId'] == forest
+    assert admin.request.post(f'{url}/api/admin/holdings/{moon}/restore', headers=headers).ok
+    b.locator('#refresh-exhibition').click()
+    expect(b.locator('#wall .exhibit')).to_have_count(2)
+    confirm(a, '撤回展览')
+    expect(a.locator('#publish-exhibition')).to_be_visible()
+    assert b.request.get(path).status == 404
+    guest.reload()
+    expect(guest.locator('#message')).to_contain_text('找不到这场展览')
+    expect(guest.locator('#wall')).to_have_count(0)
+    guest.close()
+    b.locator('#refresh-exhibition').click()
+    expect(b.locator('#wall')).to_have_count(0)
+    expect(b.locator('#message')).to_contain_text('找不到这场展览')
+    entries = b.request.get(url+'/api/collection').json()
+    assert {i['id']:i['note'] for i in entries} == {moon: NOTE_B, forest: ''}
+    print('PASS Exhibition: 双图排序、私密编辑、发布、观展收藏、下架换封面、恢复与撤展。')
 
 
 def exercise(browser, url, screenshots):
@@ -245,7 +333,8 @@ def exercise(browser, url, screenshots):
     expect(a.get_by_label("私人备注")).to_have_value("")
     confirm(a, "移除收藏")
     ready(a, 0)
-    concurrent_uploads(url, a, b)
+    forest = concurrent_uploads(url, a, b)
+    exhibition(a, b, admin, url, number, forest, screenshots)
     button(b, "退出").click()
     expect(button(b, "登录")).to_be_visible()
     ready(b, 2)
