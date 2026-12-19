@@ -1,6 +1,6 @@
 # 迷因世界计划 · Meme World Project
 
-**当前工作树是独立 Java 求职版 `interview/java-mvp`。** 双击 [Start Java World.cmd](<Start Java World.cmd>)，打开 `http://127.0.0.1:8012`。仅限本机测试，登录框列出演示账号。请使用合成图，不要上传私人图片。见 [Java 运行与架构](java/README.md) · [开工任务书](JAVA_MVP_TASK.md) · [验收记录](ACCEPTANCE.md)。
+**这里是迷因世界 Java 后端的临时开发工作树 `interview/java-mvp`。** [产品路线图](ROADMAP.md)只规划一个 World；目前可从自己的收藏布置[二维主题展](java/acceptance/exhibition.png)，私密预览后再公开，访客可观展收藏。尚未接管 Python 原型的三维展馆与词典。 双击 [Start Java World.cmd](<Start Java World.cmd>)，打开 `http://127.0.0.1:8012`。仅限本机测试，登录框列出演示账号。请使用合成图，不要上传私人图片。见 [Java 运行与架构](java/README.md) · [开工任务书](JAVA_MVP_TASK.md) · [验收记录](ACCEPTANCE.md)。
 
 ---
 

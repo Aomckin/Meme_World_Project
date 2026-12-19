@@ -1,6 +1,6 @@
 # 迷因世界 · Java 独立演示馆
 
-**本地可运行快照** `e1eee38` · [任务书](../JAVA_MVP_TASK.md) · [验收](../ACCEPTANCE.md)。独立分支 `interview/java-mvp`，原产品保持 `main@195403c`。本目录只实现公共馆藏后端和最小展示页，不负责原型的词典、三维展厅或私藏。
+**本地可运行快照** `2a0b23b` · [产品路线图](../ROADMAP.md) · [首周任务书](../JAVA_MVP_TASK.md) · [验收](../ACCEPTANCE.md)。从产品基线 `195403c` 分出的 `interview/java-mvp` 是临时开发分支。Java 将承接同一个 World 的后端；当前支持公共馆藏、收藏和二维主题展，词典与三维展厅尚未接入，私藏仍只留本机。
 
 ## 三分钟试用
 
@@ -12,6 +12,14 @@ Windows x64，需 PowerShell 7、JDK 21、MySQL 8.0 程序目录。默认读取 
 4. 在启动窗口按 Ctrl+C。脚本只停止它自己启动的进程。若终端被直接关闭，可从仓库根运行 `pwsh -NoProfile -File java/mysql-lab.ps1 status` 检查；用相同命令加 `stop` 代替 `status` 正常停库。
 
 本机实例由 [mysql-lab.ps1](mysql-lab.ps1) 以 `--no-defaults` 和独立数据目录初始化，MySQL 仅绑定 `127.0.0.1:13317`，不接 3306，不注册系统服务。把整个 `.runtime/` 视为私有：`java-mysql` 含实例数据和随机本地连接配置；`java-media` 保存演示原图及缩略图，均不提交。不要把目录当成可公开备份。库与文件需配对保留。不要从外部注入其他 Spring 数据源配置。
+
+## 办一场展
+
+1. 用普通账号收藏或贡献 1–30 件在架作品。选「主题展览 → 新建展览」，写展名和序言，点选作品。上移、下移决定顺序，首件可见作品作封面。可选胡桃木、象牙白、墨黑框，铭牌须另写，不读取私人备注作为默认内容。
+2. 「保存并预览」后只有本人可读。检查展墙，再点「公开展览」并确认。把「本场展览链接」复制到本机另一个浏览器窗口，访客可匿名看、登录后收藏。只监听本机，不是公网分享链接。
+3. 编辑前先撤回，重新保存会**完整替换**展项；希望保留下架展项时不要保存仅含可见项的清单。撤展不撤回馆藏，不影响已收藏的人。本人移除收藏时引用它的展项一并移除，再收藏不会自动挂回。作品下架则仅隐藏，恢复后仍按展览权限显示。
+
+[桌面展墙](acceptance/exhibition.png) · [窄屏展墙](acceptance/exhibition-mobile.png) · [展览接口](src/main/java/world/Exhibitions.java)。隔离测试库中的合成展览不自动进入你的演示库。
 
 ## 复现
 
@@ -27,7 +35,7 @@ $py = (Resolve-Path '..\Meme World Project\.venv\Scripts\python.exe').Path
 pwsh -NoProfile -File java/verify.ps1 -Python $py
 ```
 
-[verify.ps1](verify.ps1) 不应并行执行。**JUnit 在每个用例前后清空 `world_java_test` 的五张实验表**，先断言库名、端口和测试身份；不清空 `world_java_demo`。Edge 模式占用 `18012`，只对独立空测试库写合成图，测试后保留两件样本；每次浏览器运行使用独立 `.runtime/browser-*`，输出截图至 `java/target/`。命令使用测试进程而非线上服务。测试默认启动绑定回环随机端口的真实 Redis 进程，测试后关闭；它来自 Maven 测试依赖，不打入应用包。
+[verify.ps1](verify.ps1) 不应并行执行。**馆藏与展览集成测试在每个用例前后清空 `world_java_test` 的七张实验表**，先断言库名、端口和测试身份；不清空 `world_java_demo`。Edge 模式占用 `18012`，只对独立空测试库写合成图，测试后保留两件样本；每次浏览器运行使用独立 `.runtime/browser-*`，输出截图至 `java/target/`。命令使用测试进程而非线上服务。测试默认启动绑定回环随机端口的真实 Redis 进程，测试后关闭；它来自 Maven 测试依赖，不打入应用包。
 
 ## 一张图的生命周期
 
@@ -54,6 +62,9 @@ pwsh -NoProfile -File java/verify.ps1 -Python $py
 | `POST /api/contributions` | multipart：`requestId` 为 UUID、`title` 1–120 字、`image` 最多 8 MiB/1200 万像素、`destination=public`。返回 `artifactId,matched`。 |
 | `GET /api/holdings`、`GET /api/collection` | 公共目录、本人收藏；自动隐藏下架作品，公共响应不带笔记。 |
 | `POST / PUT / DELETE /api/collection/{id}` | 收藏、保存 `{"note":"…"}`、移除；这里的 `id` 是作品号。 |
+| `GET /api/exhibitions`、`GET /api/exhibitions/{id}` | 公开展与本人的私密展；直达 `/?exhibition={id}`。非本人访问未公开展返回 404。 |
+| `POST /api/exhibitions`、`PUT /api/exhibitions/{id}` | JSON `title,intro,items`；每项传 `artifactId,caption,frame`，按数组顺序陈列。新展一律私密。 |
+| `POST /api/exhibitions/{id}/{publish,withdraw}` | 仅本人可操作，公开前复核全部展项。 |
 | `GET /media/{id}/{original,thumbnail,download}` | 服务端读私有文件，无公开路径；下架或缩略图尚未生成时 404。 |
 | `GET /api/admin/holdings`、`POST /api/admin/holdings/{id}/{suspend,restore}` | 仅演示馆员。 |
 | `GET /api/admin/jobs`、`POST /api/admin/jobs/{id}/retry` | 任务状态与人工重放，不接受任意存储路径。 |
