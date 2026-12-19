@@ -1,5 +1,11 @@
 # 迷因世界计划 · Meme World Project
 
+**当前工作树是独立 Java 求职版 `interview/java-mvp`。** 双击 [Start Java World.cmd](<Start Java World.cmd>)，打开 `http://127.0.0.1:8012`。仅限本机测试，登录框列出演示账号。请使用合成图，不要上传私人图片。见 [Java 运行与架构](java/README.md) · [开工任务书](JAVA_MVP_TASK.md) · [验收记录](ACCEPTANCE.md)。
+
+---
+
+以下是从产品基线继承的 **Python 版**说明，数据、依赖和启动入口均不与 Java 版共用。原有样本只在原产品工作区，不在这个新工作树。
+
 **v0.0.3 · Windows 本机 3D 展馆初版**。收藏作品、布置有独立铭牌的展览，走进其他账号开放的展馆。默认以天光馆、自由行走和原位近看作为 3D 观展入口，保留绿绸馆与旧三版。World 的账号、数据库、媒体和会话都与 Meme Vault 独立。
 
 ## 自由 3D 试展（Gallery Lab）
