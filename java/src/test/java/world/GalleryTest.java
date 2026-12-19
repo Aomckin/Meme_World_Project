@@ -65,6 +65,37 @@ class GalleryTest {
         fail("Queue failed to drain");
     }
 
+    @Test void readCommittedSeesLastCommitWhileClaimSkipsTheLockedJob() throws Exception {
+        jobs.enqueue("THUMB", UUID.randomUUID().toString());
+        // Two real connections. B stays in one transaction as A claims, then commits.
+        try (var a = db.getDataSource().getConnection(); var b = db.getDataSource().getConnection();
+             var writer = a.createStatement(); var observer = b.createStatement()) {
+            a.setAutoCommit(false);
+            b.setAutoCommit(false);
+            assertThat(b.getTransactionIsolation()).isEqualTo(java.sql.Connection.TRANSACTION_READ_COMMITTED);
+            String read = "SELECT state FROM media_job";
+            String claim = read + " FOR UPDATE SKIP LOCKED";
+            try {
+                assertThat(writer.executeUpdate("UPDATE media_job SET state='RUNNING', attempt_no=1")).isOne();
+                try (var row = observer.executeQuery(read)) {
+                    assertThat(row.next()).isTrue();
+                    assertThat(row.getString(1)).isEqualTo("PENDING");
+                }
+                try (var locked = observer.executeQuery(claim)) { assertThat(locked.next()).isFalse(); }
+                a.commit();
+                for (String query : List.of(read, claim)) {
+                    try (var row = observer.executeQuery(query)) {
+                        assertThat(row.next()).isTrue();
+                        assertThat(row.getString(1)).isEqualTo("RUNNING");
+                    }
+                }
+            } finally {
+                a.rollback();
+                b.rollback();
+            }
+        }
+    }
+
     @Test void simultaneousContributorsHaveOneWinnerAndIndependentNotes() throws Exception {
         var gate = new CyclicBarrier(20);
         try (var pool = Executors.newFixedThreadPool(20)) {
