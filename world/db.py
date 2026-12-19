@@ -74,6 +74,43 @@ CREATE TABLE IF NOT EXISTS holding_links (
     PRIMARY KEY (source_id, target_id, author_id),
     CHECK (source_id != target_id)
 );
+-- Concepts are independent of files, users' entries and pairwise suggestions.
+CREATE TABLE IF NOT EXISTS memes (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL,
+    description TEXT NOT NULL,
+    creator_id INTEGER NOT NULL REFERENCES users(id),
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(name, description)
+);
+CREATE TABLE IF NOT EXISTS meme_memberships (
+    meme_id INTEGER NOT NULL REFERENCES memes(id),
+    artifact_id INTEGER NOT NULL REFERENCES public_holdings(artifact_id),
+    author_id INTEGER NOT NULL REFERENCES users(id),
+    reason TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY(meme_id, artifact_id, author_id)
+);
+CREATE INDEX IF NOT EXISTS memberships_by_work ON meme_memberships(artifact_id, meme_id);
+CREATE VIEW IF NOT EXISTS public_memberships AS
+SELECT mm.meme_id, mm.artifact_id, a.title, mm.author_id, u.name AS author, mm.reason, mm.created_at
+FROM meme_memberships mm JOIN artifacts a ON a.id=mm.artifact_id AND a.is_public
+JOIN users u ON u.id=mm.author_id;
+-- Retain the source holding for provenance, access checks and old collections.
+CREATE TABLE IF NOT EXISTS artifact_versions (
+    artifact_id INTEGER NOT NULL REFERENCES public_holdings(artifact_id),
+    asset_id INTEGER PRIMARY KEY REFERENCES assets(id),
+    confirmed_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+-- Both sources must remain visible for a version URL or listing to resolve.
+CREATE VIEW IF NOT EXISTS available_versions AS
+SELECT v.artifact_id AS primary_id, src.id AS source_id, root.title AS primary_title,
+       src.title AS source_title, u.name AS contributor, v.confirmed_at,
+       s.media_type, s.width, s.height, s.byte_size, s.storage_key
+FROM artifact_versions v JOIN artifacts root ON root.id=v.artifact_id AND root.is_public
+JOIN artifacts src ON src.asset_id=v.asset_id AND src.is_public
+JOIN public_holdings h ON h.artifact_id=src.id JOIN users u ON u.id=src.owner_id
+JOIN assets s ON s.id=v.asset_id;
 -- A suspended holding has no privileged uploader. A private work is readable
 -- only through its uploader's own, still-present collection entry.
 CREATE VIEW IF NOT EXISTS collection_access AS

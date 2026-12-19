@@ -4,7 +4,9 @@
 <div class="wrap management">
   <header class="page-heading">
     <div><h1>公共馆藏</h1><p>由收藏者贡献、世界计划管理。打开作品即可加入自己的收藏。</p></div>
-    {% if user %}<a class="button" href="/collection">上传作品</a>{% endif %}
+    <div class="actions"><a class="button" href="/memes">迷因词典</a>
+      {% if user %}<a class="button" href="/collection">上传作品</a>{% endif %}
+    </div>
   </header>
   <section class="collection-grid" aria-label="公共馆藏目录">
     {% for item in items %}

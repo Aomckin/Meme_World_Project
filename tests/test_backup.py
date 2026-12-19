@@ -82,6 +82,11 @@ def test_snapshot_preserves_publication_authority(source, tmp_path, prior_versio
     digest = hashlib.sha256((source / 'media' / f'{KEY}.media').read_bytes()).hexdigest()
     thumbnail = preview(source / 'media' / f'{KEY}.png')
     with closing(sqlite3.connect(source / 'world.db')) as db, db:
+        db.execute('DROP VIEW available_versions')
+        db.execute('DROP VIEW public_memberships')
+        db.execute('DROP TABLE artifact_versions')
+        db.execute('DROP TABLE meme_memberships')
+        db.execute('DROP TABLE memes')
         if prior_version != 'fingerprints':
             db.execute('DROP TABLE holding_links')
             db.execute('DROP TABLE public_fingerprints')

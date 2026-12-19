@@ -35,10 +35,11 @@ def _check_world(db: sqlite3.Connection) -> None:
     with closing(sqlite3.connect(":memory:")) as reference:
         reference.executescript(SCHEMA)
         current = set(reference.execute(columns))
-        before_fingerprints = {row for row in current if row[0] not in ('public_fingerprints', 'holding_links')}
+        before_memes = {row for row in current if row[0] not in ('memes', 'meme_memberships', 'artifact_versions')}
+        before_fingerprints = {row for row in before_memes if row[0] not in ('public_fingerprints', 'holding_links')}
         before_holdings = {row for row in before_fingerprints if row[0] != 'public_holdings'}
         legacy = {row for row in before_holdings if row[0] != 'museum_profiles'}
-        if set(db.execute(columns)) not in (current, before_fingerprints, before_holdings, legacy):
+        if set(db.execute(columns)) not in (current, before_memes, before_fingerprints, before_holdings, legacy):
             raise ValueError("不是兼容的 World 数据库")
     if db.execute("PRAGMA integrity_check").fetchall() != [("ok",)] or db.execute("PRAGMA foreign_key_check").fetchone():
         raise ValueError("World 数据库完整性检查失败")

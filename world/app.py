@@ -15,7 +15,7 @@ from fastapi.staticfiles import StaticFiles
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from world import gallery, holdings, related
+from world import gallery, holdings, memes, related
 from world.download_names import safe_download_filename, safe_extension
 from world.vault_reader import VaultReadError, VaultThumbnailNotFound, pagination_tokens
 from world.db import connect, create_member, initialize, password_hash, session_hash
@@ -574,6 +574,66 @@ def create_app(data_dir: Path | None = None) -> FastAPI:
     def public_holdings(request: Request, db: DB, user: Viewer, before: Before = None):
         return page(request, 'holdings', before=before, **gallery.public_holdings(db, before))
 
+    @app.get('/memes')
+    def meme_directory(request: Request, db: DB, user: Viewer, q: Annotated[str, Query(max_length=120)] = ''):
+        return page(request, 'memes', concepts=memes.directory(db, q), q=q.strip())
+
+    @app.get('/api/memes')
+    def meme_index(db: DB, q: Annotated[str, Query(max_length=120)] = ''):
+        return {'items': memes.directory(db, q)}
+
+    @app.post('/memes')
+    def new_meme(db: DB, user: User, name: Annotated[str, Form(max_length=80)],
+                 description: Annotated[str, Form(max_length=1000)]):
+        name = required_text(name, '迷因名称')
+        description = required_text(description, '迷因释义')
+        # A name can have different meanings; only reuse the exact same definition.
+        db.execute('''INSERT INTO memes(name,description,creator_id) VALUES (?,?,?)
+                      ON CONFLICT(name,description) DO NOTHING''', (name, description, user['id']))
+        mid = db.execute('SELECT id FROM memes WHERE name=? AND description=?', (name, description)).fetchone()[0]
+        return go(f'/memes/{mid}')
+
+    def read_meme(meme_id: int, db: DB):
+        concept = memes.detail(db, meme_id)
+        if concept is None:
+            raise not_found()
+        return concept
+
+    @app.get('/api/memes/{meme_id}')
+    def meme_api(concept: Annotated[dict, Depends(read_meme, scope='function')]):
+        return concept
+
+    @app.get('/memes/{meme_id}')
+    def meme_page(request: Request, db: DB, user: Viewer, concept: Annotated[dict, Depends(read_meme, scope='function')]):
+        choices = []
+        if user:
+            choices = db.execute('''SELECT a.id, a.title FROM collection_access c JOIN artifacts a ON a.id=c.artifact_id
+                                    WHERE c.user_id=? AND c.is_holding AND c.is_public ORDER BY c.id DESC''',
+                                 (user['id'],)).fetchall()
+        return page(request, 'meme', concept=concept, choices=choices)
+
+    @app.post('/memberships')
+    def add_membership(db: DB, user: User, meme_id: Annotated[int, Form(gt=0, le=2**63-1)],
+                       artifact_id: Annotated[int, Form(gt=0, le=2**63-1)],
+                       reason: Annotated[str, Form(max_length=300)] = '',
+                       origin: Annotated[Literal['artifact', 'meme'], Form()] = 'artifact'):
+        if not db.execute('''SELECT 1 FROM memes m, public_holdings h JOIN artifacts a ON a.id=h.artifact_id
+                             WHERE m.id=? AND h.artifact_id=? AND a.is_public''', (meme_id, artifact_id)).fetchone():
+            raise not_found()
+        db.execute('''INSERT INTO meme_memberships(meme_id,artifact_id,author_id,reason) VALUES (?,?,?,?)
+                      ON CONFLICT(meme_id,artifact_id,author_id) DO UPDATE SET reason=excluded.reason,
+                      created_at=CURRENT_TIMESTAMP WHERE reason != excluded.reason''',
+                   (meme_id, artifact_id, user['id'], reason.strip()))
+        return go(f'/memes/{meme_id}#works' if origin == 'meme' else f'/artifacts/{artifact_id}#memes')
+
+    @app.post('/memes/{meme_id}/works/{artifact_id}/remove')
+    def remove_membership(meme_id: int, artifact_id: int, db: DB, user: User):
+        deleted = db.execute('DELETE FROM meme_memberships WHERE meme_id=? AND artifact_id=? AND author_id=?',
+                             (meme_id, artifact_id, user['id']))
+        if not deleted.rowcount:
+            raise not_found()
+        return go(f'/artifacts/{artifact_id}#memes')
+
     @app.get("/artifacts/{artifact_id}")
     def artifact_page(
         request: Request, db: DB, user: Viewer,
@@ -583,6 +643,10 @@ def create_app(data_dir: Path | None = None) -> FastAPI:
             "SELECT 1 FROM collection_entries WHERE user_id = ? AND artifact_id = ?", (user["id"], item["id"])
         ).fetchone() is not None
         return page(request, 'artifact', item=item, saved=saved, kinds=related.KINDS,
+                    concepts=memes.for_artifact(db, item['id'], user['id'] if user else None) if item['is_holding'] else [],
+                    vocabulary=db.execute('SELECT id, name, description FROM memes ORDER BY id DESC').fetchall()
+                    if user and item['is_holding'] else [],
+                    versions=holdings.versions(db, item['id']) if item['is_holding'] else [],
                     candidates=related.similar(db, item['id']) if item['is_holding'] else [],
                     links=related.links(db, item['id']) if item['is_holding'] else [])
 
@@ -609,9 +673,13 @@ def create_app(data_dir: Path | None = None) -> FastAPI:
         return go(f'/artifacts/{artifact_id}#links')
 
     @app.get("/api/artifacts/{artifact_id}")
-    def artifact_api(item: Annotated[sqlite3.Row, Depends(visible_artifact, scope="function")]):
-        return {key: item[key] for key in ('id', 'title', 'width', 'height', 'media_type', 'is_public',
-                                           'is_holding', 'contributor', 'contributed_at')}
+    def artifact_api(db: DB, item: Annotated[sqlite3.Row, Depends(visible_artifact, scope="function")]):
+        result = {key: item[key] for key in ('id', 'title', 'width', 'height', 'media_type', 'is_public',
+                                              'is_holding', 'contributor', 'contributed_at')}
+        if item['is_holding']:
+            result['memes'] = memes.for_artifact(db, item['id'])
+            result['versions'] = holdings.versions(db, item['id'])
+        return result
 
     @app.post("/artifacts/{artifact_id}/collect")
     def collect(
@@ -623,11 +691,23 @@ def create_app(data_dir: Path | None = None) -> FastAPI:
         holdings.collect(db, user['id'], item['id'])
         return go(f"/artifacts/{item['id']}")
 
+    @app.get('/media/{artifact_id}/versions/{source_id}/{variant}')
+    def version_media(request: Request, db: DB, artifact_id: int, source_id: int,
+                      variant: Literal['original', 'thumbnail', 'download']):
+        item = db.execute('''SELECT storage_key, media_type, source_title AS title FROM available_versions
+                             WHERE primary_id=? AND source_id=?''', (artifact_id, source_id)).fetchone()
+        if item is None:
+            raise not_found()
+        return serve_media(request, variant, item)
+
     @app.get("/media/{artifact_id}/{variant}")
     def media(
         request: Request, variant: Literal["original", "thumbnail", "download"],
         item: Annotated[sqlite3.Row, Depends(visible_artifact, scope="function")],
     ):
+        return serve_media(request, variant, item)
+
+    def serve_media(request, variant, item):
         original, thumbnail = paths(request.app.state.data / "media", item["storage_key"])
         file = thumbnail if variant == 'thumbnail' else original
         if not file.is_file():

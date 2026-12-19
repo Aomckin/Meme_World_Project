@@ -1,0 +1,35 @@
+{% extends 'base.html' %}
+{% block title %}迷因词典 · 迷因世界{% endblock %}
+{% block content %}
+<div class="wrap management">
+  <header class="page-heading">
+    <div><h1>迷因词典</h1><p>一个梗可以有许多作品，一件作品也能同时表达几个梗。</p></div>
+    <a class="button" href="/holdings">浏览公共馆藏</a>
+  </header>
+  <form class="actions search-line" method="get" action="/memes">
+    <input type="search" name="q" aria-label="搜索迷因" maxlength="120" value="{{ q }}" placeholder="按名称或释义查找">
+    <button class="button">搜索</button>{% if q %}<a href="/memes">清除</a>{% endif %}
+  </form>
+  {% if user %}
+  <details class="panel form-panel">
+    <summary>创建迷因词条</summary>
+    <p class="muted">先查一查有没有相同的表达。词条和创建者昵称将公开，暂不支持自行删除词条。</p>
+    <form class="form-stack" method="post" action="/memes">
+      <label>迷因名称<input name="name" maxlength="80" required></label>
+      <label>迷因释义<textarea name="description" maxlength="1000" rows="3" placeholder="这个梗通常怎样使用？哪些部分会在不同作品中反复出现？" required></textarea></label>
+      <button class="button primary">公开创建词条</button>
+    </form>
+  </details>
+  {% endif %}
+  <section class="studio-wall collection-grid" aria-label="迷因词条">
+    {% for concept in concepts %}
+    <article class="panel entry-body">
+      <p class="eyebrow">#{{ concept.id }} · {{ concept.work_count }} 件作品</p>
+      <h2><a href="/memes/{{ concept.id }}">{{ concept.name }}</a></h2>
+      <p class="preline">{{ concept.description }}</p>
+      <p class="muted">{{ concept.creator }} 创建</p>
+    </article>
+    {% else %}<p class="empty">{{ '未找到匹配的词条。' if q else '还没有迷因词条。登录后可创建。' }}</p>{% endfor %}
+  </section>
+</div>
+{% endblock %}
