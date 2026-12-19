@@ -1,6 +1,6 @@
 @echo off
 setlocal
-pushd "%~dp0"
+pushd "%~dp0.." || exit /b 1
 if not exist ".venv\Scripts\python.exe" (
   echo Run Start World.cmd to install dependencies first.
   pause

@@ -1,6 +1,7 @@
 # Meme World Project 协作规则
 
-- 按[工作区导航](../AGENTS.md)和[公共工程规则](../../AGENTS.md)定位项目和资料入口。开始工作前先确认当前任务与阶段，再读 [VISION.md](VISION.md)、[DOMAIN_MODEL.md](DOMAIN_MODEL.md) 和 [ROADMAP.md](ROADMAP.md) 中的相关内容。[工程资产评估](ENGINEERING_ASSESSMENT.md)为工程决策提供依据，技术建议需结合实际验证。实际启动、数据目录和当前限制见 [README.md](README.md)。执行 Genesis 01 时同时读取 [GENESIS_TASK.md](GENESIS_TASK.md)。
+- 按[工作区导航](../AGENTS.md)和[公共工程规则](../../AGENTS.md)定位项目和资料入口。开始工作前先确认当前任务与阶段，再读 [VISION.md](docs/VISION.md)、[DOMAIN_MODEL.md](docs/DOMAIN_MODEL.md) 和 [ROADMAP.md](docs/ROADMAP.md) 中的相关内容。[工程资产评估](docs/ENGINEERING_ASSESSMENT.md)为工程决策提供依据，技术建议需结合实际验证。实际启动、数据目录和当前限制见 [README.md](README.md)。执行 Genesis 01 时同时读取 [GENESIS_TASK.md](docs/GENESIS_TASK.md)。
+- 保持根目录简洁：项目文档与配图放 `docs/`，Python 依赖清单与配置示例放 `config/`，辅助启动器和验收脚本放 `scripts/`。模块自带说明和工具留在相应模块。
 - World 与 Vault 是各自演进的孪生项目，独立维护版本、Git 历史、部署、数据库、数据目录、配置、密钥和会话。跨项目修改必须得到明确授权。仅按需选取可复用片段，保留上游路径、提交和许可证信息，避免整库复制。正式收藏仅通过用户主动授权的导入或发布进入 World。
 - 使用领域文档的术语。分别处理 Meme、藏品、媒体资源、个人收藏及展馆。个人标签、描述和收藏状态由各自收藏者管理。上传、收藏与公开发布分别处理，展馆公开不能隐式公开私人内容。
 - 权限检查覆盖 API、搜索、原图、缩略图、下载和缓存。共享资源去重不得暴露私人内容的存在或上传者。移除个人收藏、撤回公开、管理下架、账户注销和物理资源清理分别建模。

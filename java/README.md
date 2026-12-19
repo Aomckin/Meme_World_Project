@@ -1,6 +1,6 @@
 # 迷因世界 · Java 后端
 
-[产品路线图](../ROADMAP.md) · [首周任务书](../JAVA_MVP_TASK.md) · [验收](../ACCEPTANCE.md)。Java 后端在 `Meme World Project/java`，`be09f2e` 已合入 `main`。当前支持公共馆藏、收藏和二维主题展，词典与三维展厅尚未接入。Python 原型继续使用自己的数据和启动入口，私藏仍只留本机。
+[产品路线图](../docs/ROADMAP.md) · [首周任务书](../docs/JAVA_MVP_TASK.md) · [验收](../docs/ACCEPTANCE.md)。Java 后端在 `Meme World Project/java`，`be09f2e` 已合入 `main`。当前支持公共馆藏、收藏和二维主题展，词典与三维展厅尚未接入。Python 原型继续使用自己的数据和启动入口，私藏仍只留本机。
 
 ## 三分钟试用
 

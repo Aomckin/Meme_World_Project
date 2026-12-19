@@ -11,5 +11,6 @@ jobs:
         with:
           python-version: "3.11"
           cache: pip
-      - run: python -m pip install -r requirements-dev.txt
+          cache-dependency-path: config/requirements*.txt
+      - run: python -m pip install -r config/requirements-dev.txt
       - run: python -m pytest

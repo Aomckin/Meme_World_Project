@@ -71,7 +71,7 @@ def _snapshot(data_dir: Path):
 
 
 def pagination_tokens(current: int, pages: int) -> list[int | None]:
-    # Adapted from Meme Vault frontend/src/pagination.ts (MIT, see VAULT-LICENSE.txt).
+    # Adapted from Meme Vault frontend/src/pagination.ts (MIT, see docs/VAULT-LICENSE.txt).
     if pages <= 7:
         return list(range(1, pages + 1))
     middle = range(max(2, current - 2), min(pages, current + 3))

@@ -1,9 +1,10 @@
 # 迷因世界计划 · Meme World Project
 
-**只有一个项目根目录 `Meme World Project`，在 `main` 继续开发。** Java 后端在 [java](java/README.md)，Python 原型保留词典、WebGL 与原有数据入口；两者不共享数据库、媒体或登录状态。此次合并代码和移动 Java 实验目录没有替换旧库，也不会自动发布本机私藏。
+**日常开发**：在根目录双击 [Start Java World.cmd](<Start Java World.cmd>)，打开 `http://127.0.0.1:8012`。使用登录框列出的测试账号和自制图片，体验公共入藏、独立收藏和[二维展览](java/acceptance/exhibition.png)。不要上传私人图片。
 
-- **Java**：双击 [Start Java World.cmd](<Start Java World.cmd>)，打开 `http://127.0.0.1:8012`。登录框列出测试账号。只用自制测试图，不要上传私人图片。支持公共入藏、独立收藏和已有的[二维展览](java/acceptance/exhibition.png)。
-- **首周优先完成后端验证与简历准备，暂停扩展展馆。** [首周任务](JAVA_MVP_TASK.md) · [运行与架构](java/README.md) · [验收记录](ACCEPTANCE.md) · [长期路线](ROADMAP.md)。
+**其他入口**在 `scripts/`：[Python 原型](<scripts/Start World.cmd>) · [独立试展](<scripts/Gallery Lab.cmd>) · [Vault 只读模式](<scripts/Start World with Vault.cmd>)。Java 与 Python 属于同一个项目，不共享数据库、媒体或登录状态。
+
+**开发资料**：[运行与架构](java/README.md) · [首周任务](docs/JAVA_MVP_TASK.md) · [验收记录](docs/ACCEPTANCE.md) · [长期路线](docs/ROADMAP.md)。首周优先完成后端验证与简历准备，暂停扩展展馆。
 
 ---
 
@@ -13,14 +14,14 @@
 
 ## 自由 3D 试展（Gallery Lab）
 
-**这台电脑已有样本，直接双击 [Gallery Lab.cmd](<Gallery Lab.cmd>)**。会在本机随机端口启动独立试展并请求浏览器打开；若未自动打开，复制终端显示的临时地址。无需登录或先启动 World、Vault。不要转发该地址；关闭标签页不会停服，在启动窗口按 Ctrl+C 结束。
+**这台电脑已有样本，直接双击 [Gallery Lab.cmd](<scripts/Gallery Lab.cmd>)**。会在本机随机端口启动独立试展并请求浏览器打开；若未自动打开，复制终端显示的临时地址。无需登录或先启动 World、Vault。不要转发该地址；关闭标签页不会停服，在启动窗口按 Ctrl+C 结束。
 
-- 默认进入白色「天光馆 3D」，30 件分挂在三间相连的展室。顶部换到「绿绸馆 3D」，同组作品改为错层挂画，可以绕到双面展墙背后，穿过门洞进入红色邻室。[两馆与近看实景（自制画作）](acceptance/free-museums.jpg)。两馆均需 WebGL 2，推荐本机 Edge。无需下载模型、引擎或纹理。
+- 默认进入白色「天光馆 3D」，30 件分挂在三间相连的展室。顶部换到「绿绸馆 3D」，同组作品改为错层挂画，可以绕到双面展墙背后，穿过门洞进入红色邻室。[两馆与近看实景（自制画作）](docs/acceptance/free-museums.jpg)。两馆均需 WebGL 2，推荐本机 Edge。无需下载模型、引擎或纹理。
 - **桌面 FPS**：在 3D 馆单击空白处或按 H，隐藏界面并请求浏览器锁定鼠标。如果提示请允许。直接移动鼠标环顾，不用按住；用屏幕中心的小点对准作品后单击近看。近看时会释放鼠标，退后再恢复环顾。按 H 或 Esc 退出 FPS，恢复普通指针。浏览器拒绝锁定时只能在窗口内移动环顾；切回普通界面后可直接点画或操作菜单。
 - **漫游手感**：按 H 或 Esc 退出 FPS，点右上角滑杆按钮或底部馆号。移动速度、鼠标灵敏度可分别调到 25%–200%，每档 5%。「恢复默认」将两项还原为 100%，不改变站位或画幅。移速适用于行走、加速、摇杆、升降和滚轮；灵敏度只调 FPS 鼠标环顾。两馆共用设置，浏览器允许本地存储时刷新同一地址仍生效。Gallery Lab 重启可能换端口，换端口后需重新设置。
 - **行走**：WASD 移动，按住 Shift 加速，滚轮小步前后移动，Q 降 E 升，R 回入口。方向键也能行走和转向。触屏用左下摇杆、右侧 ± 及滑动环顾。右上小地图标出位置和朝向。F 全屏。
 - **看画**：点画移动到框前，保留墙面和铭牌，← → 看相邻展项；再点画面或按 Esc 退后。同馆返回先前机位，跨馆后退至新馆入口。底部馆号可跳馆，PageUp / PageDown 换馆。画幅可试调 75%–100%，更换布局会重置机位，不改策展记录。
-- [原三版（自制画作）](acceptance/gallery-lab.jpg) 仍可从顶部切换，窄屏横滑选择。沿墙拖动或滚轮、方向键移动，点门换厅，支持每厅 2、4、6 件。点画改为放大场景，不再自动打开信息窗。
+- [原三版（自制画作）](docs/acceptance/gallery-lab.jpg) 仍可从顶部切换，窄屏横滑选择。沿墙拖动或滚轮、方向键移动，点门换厅，支持每厅 2、4、6 件。点画改为放大场景，不再自动打开信息窗。
 - 私人试展是用户授权的一次性快照：240 张 Vault 缩略图，默认每馆 30 件，共 8 组。采用本地序号，不带真实标题、标签、描述或原图，近看也只是放大缩略图。样本保存在 `.runtime/private-walk/`，**不加密**，与源库后续变动无关，不进 Git 或 World 备份。仅在自己控制的电脑使用；任何能读该目录的人都能看到图片。停服后移除这个目录即可清除本机试展样本。
 - 换机器时需先安装下文运行依赖。只有在明确授权且确实要重新抽样时才运行 `.\.venv\Scripts\python.exe -m world.preview --sample`，来源同 `WORLD_VAULT_DIR`，不会覆盖现有样本。普通启动试展不访问 Vault。
 
@@ -28,7 +29,7 @@
 
 ## 第一次运行 World
 
-1. 双击 [Start World.cmd](<Start World.cmd>)，保持窗口打开，浏览器访问 [127.0.0.1:8011](http://127.0.0.1:8011)。需要 Python 3.11+；缺少环境时会创建 `.venv` 并安装依赖，需要联网。
+1. 双击 [Start World.cmd](<scripts/Start World.cmd>)，保持窗口打开，浏览器访问 [127.0.0.1:8011](http://127.0.0.1:8011)。需要 Python 3.11+；缺少环境时会创建 `.venv` 并安装依赖，需要联网。
 2. 首页选择「创建我的展馆」，设定账号、馆长昵称和至少 10 位密码。没有密码找回功能。展馆默认私密，勾选开放后才在目录出现。关馆不等于撤展；馆名和昵称随公开展览展示。
 3. 「我的收藏」选择 PNG/JPEG/GIF（每件最多 8 MiB）。「仅存本机」把图片放在当前浏览器，不上传。「贡献给公共馆藏」经确认后上传原图和标题，公开贡献者昵称，由服务端管理。每个账号累计限 30 件新上传，相同公共原件只加入收藏，不消耗新名额。
 4. 「策展室」创建私密展览，按列表顺序勾选多件作品挂墙，编辑铭牌、画框和顺序。每个表单单独保存，请先保存当前编辑再排序或跳转。私人预览不改变公开状态。
@@ -75,12 +76,12 @@
 
 ## 浏览自己的 Vault（可选）
 
-先用普通模式注册个人 World 账号并停服，再双击 [Start World with Vault.cmd](<Start World with Vault.cmd>)。在本机终端输入刚注册的 **World 账号和密码**，密码输入不回显。浏览器中以同一账号登录，点击「Vault 只读」。不需输入 Vault 密码，也不要求 Vault 服务运行。
+先用普通模式注册个人 World 账号并停服，再双击 [Start World with Vault.cmd](<scripts/Start World with Vault.cmd>)。在本机终端输入刚注册的 **World 账号和密码**，密码输入不回显。浏览器中以同一账号登录，点击「Vault 只读」。不需输入 Vault 密码，也不要求 Vault 服务运行。
 
 - 本次进程只授权该个人账号，拒绝上述两个演示账号。其他账号和访客无法查看列表和缩略图。下次普通启动自动关闭。此模式仅用于本人控制的电脑，由操作系统用户决定是否授权，不能当作多人共享主机隔离方案。
 - 默认读取同级 `Meme Vault/data`，按作品分页（24 件/页），可跳页，组图横滑。只显示仓库编号、标题及现有缩略图，不读私人笔记或标签，不请求原图，不自动导入或公开，不能直接挂墙。无缩略图时不回退到原图。
 - 如果 Vault 有 WAL、共享内存或事务日志，或读取时库发生变化，停止读取。请等待写入结束或正常关闭 Vault 后重试，不要手动删日志文件。
-- `WORLD_VAULT_DIR` 是只读来源，`WORLD_DATA_DIR` 是 World 独立可写目录，切勿混用。参见[环境变量](world.env.example)、[复用与许可说明](ENGINEERING_ASSESSMENT.md#L18-L25)。
+- `WORLD_VAULT_DIR` 是只读来源，`WORLD_DATA_DIR` 是 World 独立可写目录，切勿混用。参见[环境变量](config/world.env.example)、[复用与许可说明](docs/ENGINEERING_ASSESSMENT.md#L18-L25)。
 
 ## 手动启动和离线备份
 
@@ -88,7 +89,7 @@
 
 ```powershell
 python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -m pip install -r config/requirements.txt
 .\.venv\Scripts\python.exe -m world
 # 或先停止普通实例，再执行 .\.venv\Scripts\python.exe -m world --vault
 ```
@@ -108,12 +109,12 @@ $env:WORLD_DATA_DIR = 'backups/restored-01'
 ## 验证
 
 ```powershell
-.\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
+.\.venv\Scripts\python.exe -m pip install -r config/requirements-dev.txt
 .\.venv\Scripts\python.exe -m pytest -q
 ```
 
 三维和原三版的独立验收分别运行 `.\.venv\Scripts\python.exe scripts/accept_free.py`、`.\.venv\Scripts\python.exe scripts/accept_walk.py`，自动创建临时服务和合成图，不读取私人样本。
 
-双账号浏览器复测使用自制素材和空 World 目录。运行服务前设 `$env:WORLD_DATA_DIR = '.runtime/visual-data'`（重跑请换新目录），用普通模式启动，另一窗口执行 `.\.venv\Scripts\python.exe scripts/accept_browser.py`。需要本机 Edge；截图写入 `.runtime/acceptance/`。完整范围见[验收报告](ACCEPTANCE.md)。
+双账号浏览器复测使用自制素材和空 World 目录。运行服务前设 `$env:WORLD_DATA_DIR = '.runtime/visual-data'`（重跑请换新目录），用普通模式启动，另一窗口执行 `.\.venv\Scripts\python.exe scripts/accept_browser.py`。需要本机 Edge；截图写入 `.runtime/acceptance/`。完整范围见[验收报告](docs/ACCEPTANCE.md)。
 
-[项目愿景](VISION.md) · [领域模型](DOMAIN_MODEL.md) · [路线图](ROADMAP.md) · [原型任务](GENESIS_TASK.md) · [工程资产评估](ENGINEERING_ASSESSMENT.md) · [协作规则](AGENTS.md)
+[项目愿景](docs/VISION.md) · [领域模型](docs/DOMAIN_MODEL.md) · [路线图](docs/ROADMAP.md) · [原型任务](docs/GENESIS_TASK.md) · [工程资产评估](docs/ENGINEERING_ASSESSMENT.md) · [协作规则](AGENTS.md)

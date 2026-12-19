@@ -6,14 +6,14 @@ World 与 Vault 独立维护和运行。本轮对照 Vault 源码 `1b33a1d11d5b`
 
 | Vault 资产与源码 | 复用结论 | 依据与风险 |
 | --- | --- | --- |
-| 分页算法 [`frontend/src/pagination.ts`](<../Meme Vault/frontend/src/pagination.ts>)、下载命名 [`app/utils/download_names.py`](<../Meme Vault/app/utils/download_names.py>) | 直接复用候选 | 无 Vault 运行时依赖。原型未用分页或归档，仅保留为后续候选。 |
-| 图像处理 [`app/storage/image_storage.py`](<../Meme Vault/app/storage/image_storage.py>)、[存储测试](<../Meme Vault/tests/test_image_storage.py>) | 改造后复用 | 沿用 Pillow 内容识别、随机存储名、等比缩略图和 GIF 首帧思路，World 独立编写实现并添加像素和帧限制。Vault 的本地路径回退与删除规则依赖现有布局。 |
-| 视觉交互 [`frontend/src/ui.ts`](<../Meme Vault/frontend/src/ui.ts>)、[`frontend/src/viewport-lifecycle.ts`](<../Meme Vault/frontend/src/viewport-lifecycle.ts>)、[主题预设](<../Meme Vault/app/vault_themes.py>) | 改造后复用候选 | 借鉴缩略图占位与层次感，图库卡片仍耦合 Vault 的资料库状态、仓库类型和媒体 URL。原型自行实现展厅墙面、画框和铭牌。 |
-| 身份和资源读取 [`app/auth.py`](<../Meme Vault/app/auth.py>)、[`app/main.py`](<../Meme Vault/app/main.py>)、[`app/api/vaults.py`](<../Meme Vault/app/api/vaults.py>) | 重新实现 | Vault 会话主要保存进程内角色，共享密钥用于交换会话；媒体依赖角色、目录或仓库。World 用独立用户、数据库会话和逐藏品读权限。 |
-| ORM、模型与文件边界 [`app/database.py`](<../Meme Vault/app/database.py>)、[`app/models/meme_image.py`](<../Meme Vault/app/models/meme_image.py>)、[`app/models/collection.py`](<../Meme Vault/app/models/collection.py>)、[`app/services/meme_service.py`](<../Meme Vault/app/services/meme_service.py>) | 重新实现 | Vault 的 `vault_id` 是资产分区，查重按仓库，Meme 删除会清理媒体。World 分开 Asset、Artifact、CollectionEntry、Exhibition 和 Exhibit，收藏移除或展览撤回保留媒体。 |
-| 语义、导入、发布 [`app/services/semantic_index.py`](<../Meme Vault/app/services/semantic_index.py>)、[`app/services/import_job_service.py`](<../Meme Vault/app/services/import_job_service.py>)、[`app/services/publisher_service.py`](<../Meme Vault/app/services/publisher_service.py>) | 暂缓引入 | NumPy、外部 Provider、归档作业、发布插件和会话都超出本轮闭环。后续导入应有明确数据映射和用户授权。 |
+| 分页算法 [`frontend/src/pagination.ts`](<../../Meme Vault/frontend/src/pagination.ts>)、下载命名 [`app/utils/download_names.py`](<../../Meme Vault/app/utils/download_names.py>) | 直接复用候选 | 无 Vault 运行时依赖。原型未用分页或归档，仅保留为后续候选。 |
+| 图像处理 [`app/storage/image_storage.py`](<../../Meme Vault/app/storage/image_storage.py>)、[存储测试](<../../Meme Vault/tests/test_image_storage.py>) | 改造后复用 | 沿用 Pillow 内容识别、随机存储名、等比缩略图和 GIF 首帧思路，World 独立编写实现并添加像素和帧限制。Vault 的本地路径回退与删除规则依赖现有布局。 |
+| 视觉交互 [`frontend/src/ui.ts`](<../../Meme Vault/frontend/src/ui.ts>)、[`frontend/src/viewport-lifecycle.ts`](<../../Meme Vault/frontend/src/viewport-lifecycle.ts>)、[主题预设](<../../Meme Vault/app/vault_themes.py>) | 改造后复用候选 | 借鉴缩略图占位与层次感，图库卡片仍耦合 Vault 的资料库状态、仓库类型和媒体 URL。原型自行实现展厅墙面、画框和铭牌。 |
+| 身份和资源读取 [`app/auth.py`](<../../Meme Vault/app/auth.py>)、[`app/main.py`](<../../Meme Vault/app/main.py>)、[`app/api/vaults.py`](<../../Meme Vault/app/api/vaults.py>) | 重新实现 | Vault 会话主要保存进程内角色，共享密钥用于交换会话；媒体依赖角色、目录或仓库。World 用独立用户、数据库会话和逐藏品读权限。 |
+| ORM、模型与文件边界 [`app/database.py`](<../../Meme Vault/app/database.py>)、[`app/models/meme_image.py`](<../../Meme Vault/app/models/meme_image.py>)、[`app/models/collection.py`](<../../Meme Vault/app/models/collection.py>)、[`app/services/meme_service.py`](<../../Meme Vault/app/services/meme_service.py>) | 重新实现 | Vault 的 `vault_id` 是资产分区，查重按仓库，Meme 删除会清理媒体。World 分开 Asset、Artifact、CollectionEntry、Exhibition 和 Exhibit，收藏移除或展览撤回保留媒体。 |
+| 语义、导入、发布 [`app/services/semantic_index.py`](<../../Meme Vault/app/services/semantic_index.py>)、[`app/services/import_job_service.py`](<../../Meme Vault/app/services/import_job_service.py>)、[`app/services/publisher_service.py`](<../../Meme Vault/app/services/publisher_service.py>) | 暂缓引入 | NumPy、外部 Provider、归档作业、发布插件和会话都超出本轮闭环。后续导入应有明确数据映射和用户授权。 |
 
-Vault 根目录 [LICENSE](<../Meme Vault/LICENSE>) 声明 MIT。本轮借鉴技术思路和测试切面，World 的代码、视觉及演示图片独立编写或生成。后续复制源码时应记录文件和上游提交，并遵循版权与许可声明保留要求。随仓库素材与第三方插件的授权需单独核对。
+Vault 根目录 [LICENSE](<../../Meme Vault/LICENSE>) 声明 MIT。本轮借鉴技术思路和测试切面，World 的代码、视觉及演示图片独立编写或生成。后续复制源码时应记录文件和上游提交，并遵循版权与许可声明保留要求。随仓库素材与第三方插件的授权需单独核对。
 
 ## Vault 只读桥接（2026-12-18）
 
@@ -25,7 +25,7 @@ Vault 根目录 [LICENSE](<../Meme Vault/LICENSE>) 声明 MIT。本轮借鉴技�
 
 ## 2026-12-19 · Java 后端已回到主线
 
-[启动与状态图](java/README.md) · [验收](ACCEPTANCE.md)。`be09f2e` 将 Java 模块合入原项目，保留 Python/SQLite 原型，不迁移正式数据。下文 SQLite 规则只适用于原型。Java 使用 MySQL 唯一约束仲裁同图、持久化任务负责补偿，代价是可能短暂写入冗余文件、稍后才能看到缩略图。默认本机账号额度，可选 Redis/Lua 共享限流。可见性仍查 MySQL；Redis 缓存只省小图读取，同 JVM 并发读取可以共享结果。锁、S3 与消费模型实验不进入默认服务。
+[启动与状态图](../java/README.md) · [验收](ACCEPTANCE.md)。`be09f2e` 将 Java 模块合入原项目，保留 Python/SQLite 原型，不迁移正式数据。下文 SQLite 规则只适用于原型。Java 使用 MySQL 唯一约束仲裁同图、持久化任务负责补偿，代价是可能短暂写入冗余文件、稍后才能看到缩略图。默认本机账号额度，可选 Redis/Lua 共享限流。可见性仍查 MySQL；Redis 缓存只省小图读取，同 JVM 并发读取可以共享结果。锁、S3 与消费模型实验不进入默认服务。
 
 ## 2026-12-19 · 本机私藏与公共查重
 

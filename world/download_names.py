@@ -1,4 +1,4 @@
-# Meme Vault app/utils/download_names.py @ 1b33a1d11d5b (MIT, VAULT-LICENSE.txt).
+# Meme Vault app/utils/download_names.py @ 1b33a1d11d5b (MIT, docs/VAULT-LICENSE.txt).
 import re
 import unicodedata
 from pathlib import PurePosixPath
