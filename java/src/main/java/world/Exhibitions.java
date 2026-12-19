@@ -17,7 +17,8 @@ import org.springframework.web.bind.annotation.*;
 class Exhibitions {
     record Summary(long id, String owner, String title, String intro, boolean published, int count, Long coverId) {}
     record Wall(long id, String owner, String title, String intro, boolean published, List<Piece> items) {}
-    record Piece(long artifactId, String title, String contributor, boolean thumbnailReady, String caption, String frame) {}
+    record Piece(long artifactId, String title, String contributor, boolean thumbnailReady, String caption, String frame,
+                 int width, int height) {}
     record Draft(String title, String intro, List<Placement> items) {}
     record Placement(long artifactId, String caption, String frame) {}
     record Saved(long id) {}
@@ -34,25 +35,29 @@ class Exhibitions {
     private static Problem missingShow() { return new Problem(404, "找不到这场展览，或尚未公开。"); }
     private static String viewer(Principal user) { return user == null ? null : user.getName(); }
 
-    @GetMapping
-    List<Summary> browse(Principal user) {
+    // Both directories use the same visible item count and first active cover, but not the same audience.
+    static List<Summary> summaries(JdbcTemplate db, String username, boolean museum) {
+        String visibility = museum ? "e.published AND e.owner=?" : "e.published OR e.owner=?";
         return db.query("""
             SELECT e.id,e.owner,e.title,e.intro,e.published,
               (SELECT COUNT(*) FROM exhibit x JOIN artifact a ON a.id=x.artifact_id
                 WHERE x.exhibition_id=e.id AND a.active) AS visible_count,
               (SELECT x.artifact_id FROM exhibit x JOIN artifact a ON a.id=x.artifact_id
                 WHERE x.exhibition_id=e.id AND a.active ORDER BY x.position_no LIMIT 1) AS cover_id
-            FROM exhibition e WHERE e.published OR e.owner=? ORDER BY e.id DESC
-            """, (r,i) -> new Summary(r.getLong(1), r.getString(2), r.getString(3), r.getString(4),
-                r.getBoolean(5), r.getInt(6), r.getObject(7, Long.class)), viewer(user));
+            FROM exhibition e WHERE %s ORDER BY e.id DESC
+            """.formatted(visibility), (r,i) -> new Summary(r.getLong(1), r.getString(2), r.getString(3), r.getString(4),
+                r.getBoolean(5), r.getInt(6), r.getObject(7, Long.class)), username);
     }
+
+    @GetMapping
+    List<Summary> browse(Principal user) { return summaries(db, viewer(user), false); }
 
     @GetMapping("/{id}")
     Wall wall(Principal user, @PathVariable long id) {
         // Read the visibility flag, placards and current artifact status in one snapshot.
         return db.query("""
             SELECT e.owner,e.title,e.intro,e.published,a.id,a.title,a.contributor,
-                   j.output_key IS NOT NULL,x.caption,x.frame
+                   j.output_key IS NOT NULL,x.caption,x.frame,s.width,s.height
             FROM exhibition e
             LEFT JOIN (exhibit x JOIN artifact a ON a.id=x.artifact_id AND a.active) ON x.exhibition_id=e.id
             LEFT JOIN asset s ON s.sha256=a.sha256
@@ -64,7 +69,7 @@ class Exhibitions {
                 Wall wall = new Wall(id, r.getString(1), r.getString(2), r.getString(3), r.getBoolean(4), pieces);
                 do {
                     if (r.getObject(5) != null) pieces.add(new Piece(r.getLong(5), r.getString(6), r.getString(7),
-                        r.getBoolean(8), r.getString(9), r.getString(10)));
+                        r.getBoolean(8), r.getString(9), r.getString(10), r.getInt(11), r.getInt(12)));
                 } while (r.next());
                 return wall;
             }, id, viewer(user));

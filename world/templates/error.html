@@ -1,9 +1,0 @@
-{% extends "base.html" %}
-{% block title %}操作未完成 · 迷因世界{% endblock %}
-{% block content %}
-<section class="wrap simple-page">
-  <h1>操作未完成</h1>
-  <p class="notice" role="alert">{{ message }}</p>
-  <div class="actions"><a href="/" class="button">展览目录</a>{% if user %}<a href="/collection" class="button">我的收藏</a><a href="/studio" class="button">策展室</a>{% endif %}</div>
-</section>
-{% endblock %}

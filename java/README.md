@@ -1,6 +1,6 @@
 # 迷因世界 · Java 后端
 
-[产品路线图](../docs/ROADMAP.md) · [首周任务书](../docs/JAVA_MVP_TASK.md) · [验收](../docs/ACCEPTANCE.md)。Java 后端在 `Meme World Project/java`，`be09f2e` 已合入 `main`。当前支持公共馆藏、收藏和二维主题展，词典与三维展厅尚未接入。Python 原型继续使用自己的数据和启动入口，私藏仍只留本机。
+[产品路线图](../docs/ROADMAP.md) · [首周任务书](../docs/JAVA_MVP_TASK.md) · [验收](../docs/ACCEPTANCE.md)。`main` 仅运行 Java 服务。公共馆藏、个人收藏、主题展览与个人展馆共用 MySQL 和受控媒体，二维展墙与五种漫游视角读取同一场展览。授权原图试展另用会话隔离的本地快照。旧版功能差异和历史数据见[项目说明](../README.md)。
 
 ## 三分钟试用
 
@@ -18,8 +18,15 @@ Windows x64，需 PowerShell 7、JDK 21、MySQL 8.0 程序目录。默认读取 
 1. 用普通账号收藏或贡献 1–30 件在架作品。选「主题展览 → 新建展览」，写展名和序言，点选作品。上移、下移决定顺序，首件可见作品作封面。可选胡桃木、象牙白、墨黑框，铭牌须另写，不读取私人备注作为默认内容。
 2. 「保存并预览」后只有本人可读。检查展墙，再点「公开展览」并确认。把「本场展览链接」复制到本机另一个浏览器窗口，访客可匿名看、登录后收藏。只监听本机，不是公网分享链接。
 3. 编辑前先撤回，重新保存会**完整替换**展项；希望保留下架展项时不要保存仅含可见项的清单。撤展不撤回馆藏，不影响已收藏的人。本人移除收藏时引用它的展项一并移除，再收藏不会自动挂回。作品下架则仅隐藏，恢复后仍按展览权限显示。
+4. 预览或公开展里点「入馆漫游」进入[同源展厅](src/main/resources/static/walk.html)，可在两座 3D 馆和三种沿墙视角间切换。个人展馆另在「个人展馆 → 我的展馆」编辑并确认开放，关馆不撤展。馆页 `/?museum=curator` 只展示该账号已公开的展览。
 
-[桌面展墙](acceptance/exhibition.png) · [窄屏展墙](acceptance/exhibition-mobile.png) · [展览接口](src/main/java/world/Exhibitions.java)。隔离测试库中的合成展览不自动进入你的演示库。
+[桌面展墙](acceptance/exhibition.png) · [窄屏展墙](acceptance/exhibition-mobile.png) · [展览接口](src/main/java/world/Exhibitions.java) · [个人展馆](src/main/java/world/Museums.java)。隔离测试库中的合成展览不自动进入你的演示库。
+
+## 授权试展
+
+双击 [Private Study.cmd](<Private Study.cmd>)，或从仓库根运行 `pwsh -NoProfile -File java/run.ps1 -Study`。同一 Java 服务、同一回环端口。该模式需要 `.runtime/java-study/` 已存在，不从 Vault 自动补图。启动器每次生成一次性随机票据，经 URL 片段交给浏览器，页面先移除片段，再提交给[试展控制器](src/main/java/world/Study.java)。只授予当前浏览器会话，其他窗口若共用同一配置也共用该会话。登录、退出、30 分钟会话闲置或重启后须重新开试展。不是操作系统级隔离；原件在磁盘上未加密。
+
+[离线取样器](src/test/java/world/VaultSampleExport.java)不在运行包和默认测试清单中。只有再次明确获准、确认 Vault 已正常停写、目标不存在且本机运行目录已初始化时，才在 `java/` 执行 `.\mvnw.cmd -ntp -B '-Dtest=VaultSampleExport' '-Dworld.export=originals-200' test`。有事务旁文件时停止，不要手动删除它们。按默认仓有效图片索引抽样、只读核验原件 SHA-256、完整解码、等比筛选、生成预览并核对字节，满 200 张才启用快照。不覆盖旧样本，不从试展写入公共馆藏。
 
 ## 复现
 
@@ -30,12 +37,13 @@ Windows x64，需 PowerShell 7、JDK 21、MySQL 8.0 程序目录。默认读取 
 pwsh -NoProfile -File java/run.ps1 -Check
 # 真实 MySQL 实验库 + JUnit + 临时 Redis 进程
 pwsh -NoProfile -File java/verify.ps1
-# 加上 Edge 和 20 个并发 HTTP 请求（Python 需要 Playwright、Pillow，本机已安装 Edge）
-$py = (Resolve-Path '.\.venv\Scripts\python.exe').Path
-pwsh -NoProfile -File java/verify.ps1 -Python $py
+# Java Playwright 使用已安装的 Edge，含 20 次并发 HTTP 和合成图漫游
+pwsh -NoProfile -File java/verify.ps1 -Browser
+# 仅限已获授权且已有快照的本机：同时检查 200 件试展，不会重新取样
+pwsh -NoProfile -File java/verify.ps1 -Browser -Study
 ```
 
-[verify.ps1](verify.ps1) 不应并行执行。**馆藏与展览集成测试在每个用例前后清空 `world_java_test` 的七张实验表**，先断言库名、端口和测试身份；不清空 `world_java_demo`。Edge 模式占用 `18012`，只对独立空测试库写合成图，测试后保留两件样本；每次浏览器运行使用独立 `.runtime/browser-*`，输出截图至 `java/target/`。命令使用测试进程而非线上服务。测试默认启动绑定回环随机端口的真实 Redis 进程，测试后关闭；它来自 Maven 测试依赖，不打入应用包。
+[verify.ps1](verify.ps1) 不应并行执行。**馆藏与展览集成测试在每个用例前后清空 `world_java_test` 的八张实验表**，先断言库名、端口和测试身份；不清空 `world_java_demo`。Edge 模式占用 `18012`，仅向测试库贡献合成图，媒体写到独立的 `.runtime/browser-*`。[常规浏览器回归](labs/browser/src/test/java/world/BrowserAcceptanceTest.java)把自制图片的截图放在 `java/labs/browser/target/`；[私展回归](labs/browser/src/test/java/world/PrivateWalkTest.java)仅用已有快照，不截图。回归使用临时真实 Redis 进程，测后关闭。Playwright、SQLite JDBC、测试 Redis 不打入应用包。
 
 ## 一张图的生命周期
 
@@ -67,8 +75,12 @@ pwsh -NoProfile -File java/verify.ps1 -Python $py
 | `GET /api/exhibitions`、`GET /api/exhibitions/{id}` | 公开展与本人的私密展；直达 `/?exhibition={id}`。非本人访问未公开展返回 404。 |
 | `POST /api/exhibitions`、`PUT /api/exhibitions/{id}` | JSON `title,intro,items`；每项传 `artifactId,caption,frame`，按数组顺序陈列。新展一律私密。 |
 | `POST /api/exhibitions/{id}/{publish,withdraw}` | 仅本人可操作，公开前复核全部展项。 |
+| `GET /api/museums`、`GET /api/museums/{owner}` | 目录限开放馆；馆主可预览未开放馆，仍只列公开展览，封面跳过下架作品。 |
+| `PUT /api/museums/me` | 仅普通账号；馆名 `name` 1–60 字、简介 `intro` 最多 600 字。只有布尔值 `published: true` 开馆。 |
+| `POST /study/unlock`、`GET /study/status` | 一次性授予会话试展访问；状态仅表示当前会话能否看展。 |
+| `GET /study/pieces`、`GET /study/{id}/{thumbnail,original}` | 需单独的会话授权，编号不是馆藏 ID。不支持发布、收藏或修改。 |
 | `GET /media/{id}/{original,thumbnail,download}` | 服务端读私有文件，无公开路径；下架或缩略图尚未生成时 404。 |
 | `GET /api/admin/holdings`、`POST /api/admin/holdings/{id}/{suspend,restore}` | 仅演示馆员。 |
 | `GET /api/admin/jobs`、`POST /api/admin/jobs/{id}/retry` | 任务状态与人工重放，不接受任意存储路径。 |
 
-局限：演示账号固定，非生产注册与密码管理；没有公网部署、网关流量治理或真实运营负载。默认应用不依赖 MinIO、RocketMQ 或 Redisson。当前是 Java 公共馆藏切片，不是 Python 产品全量移植。历史图片、个人资料与正式库从未导入。
+局限：演示账号固定，非生产注册与密码管理；没有公网部署、网关流量治理或真实运营负载。默认应用不依赖 MinIO、RocketMQ 或 Redisson。目前已接入馆藏、收藏、策展与漫游，不等于原型全量移植。未把历史图片、试展样本或个人资料导入应用数据库。

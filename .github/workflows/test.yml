@@ -1,16 +1,24 @@
-name: Core flow
+name: Java checks
 
 on: [push, pull_request]
 
+permissions:
+  contents: read
+
 jobs:
-  test:
-    runs-on: ubuntu-latest
+  build:
+    runs-on: windows-2022
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: java
     steps:
       - uses: actions/checkout@v6
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-java@v5
         with:
-          python-version: "3.11"
-          cache: pip
-          cache-dependency-path: config/requirements*.txt
-      - run: python -m pip install -r config/requirements-dev.txt
-      - run: python -m pytest
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      # No private media or local MySQL credentials in CI. Full suite: verify.ps1 -Browser.
+      - run: .\mvnw.cmd -ntp -B '-Dtest=PreviewCacheTest,QuotaAndLockTest,StudyTest' package
+      - run: .\mvnw.cmd -ntp -B -f labs/browser/pom.xml test-compile

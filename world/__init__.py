@@ -1,1 +1,0 @@
-"""Meme World local prototype."""

@@ -74,3 +74,10 @@ CREATE TABLE IF NOT EXISTS media_job (
   UNIQUE (kind, source_key),
   INDEX runnable(state, due_at, id)
 ) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS museum (
+  owner VARCHAR(32) PRIMARY KEY,
+  name VARCHAR(60) NOT NULL,
+  intro VARCHAR(600) NOT NULL DEFAULT '',
+  published BOOLEAN NOT NULL DEFAULT FALSE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

@@ -1,4 +1,8 @@
 #new-exhibition { margin-top: 22px; }
+#enter-walk, #study-link { display: inline-block; color: var(--paper); background: var(--green); padding: 10px 22px; border-radius: 3px; margin: 18px 8px 0 0; }
+#study-link { background: transparent; color: var(--green); border: 1px solid var(--green); margin-left: 8px; }
+#enter-walk:hover, #study-link:hover { background: #3c5b4b; color: var(--paper); text-decoration: none; }
+.exhibit:target { outline: 2px solid var(--gold); outline-offset: 5px; }
 .exhibition-card .poster { background: #d5d3bc; aspect-ratio: 16/10; display: grid; grid-template: minmax(0,1fr) / minmax(0,1fr); place-items: center; }
 .poster img { width: 100%; height: 100%; object-fit: contain; }
 .short-intro { margin: 12px 0; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }

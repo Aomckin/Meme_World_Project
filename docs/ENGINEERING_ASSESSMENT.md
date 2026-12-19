@@ -1,5 +1,13 @@
 # 迷因世界计划 · 工程资产评估
 
+## 2026-12-19 · 当前工程边界
+
+[Java 单体](../java/README.md)是唯一运行和开发入口。直接迁入自制的 WebGL 与沿墙展厅模块；前端用相同的展览详情、展项顺序、画框、独立铭牌和媒体权限。开放个人展馆只聚合已公开展览。保留旧 MIT 来源说明，不继续维护旧服务、脚本或 SQLite 业务库。原型参照：`git show 61eabd6:README.md`。
+
+[离线取样](../java/src/test/java/world/VaultSampleExport.java)只在指定测试类并显式授权时访问同级 Vault。只读 SQLite 默认仓索引，校验原图字节、摘要、解码和比例。SQLite 驱动限测试作用域。试展读取独立快照，不实时查询 Vault，不导入 MySQL。启动授权绑定一个浏览器会话，不是本机文件加密；限制与实测见[验收记录](ACCEPTANCE.md)。
+
+## 以下为阶段决策，按当时版本保留
+
 > 2026-12-12 · Genesis 01 · v0.0.1 本地原型
 
 World 与 Vault 独立维护和运行。本轮对照 Vault 源码 `1b33a1d11d5b` 做定向只读审查，现有两个本地文档修改保留。设计以 [创世任务书](GENESIS_TASK.md)和 v0.2 [领域模型](DOMAIN_MODEL.md)为准。

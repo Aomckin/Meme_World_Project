@@ -1,5 +1,5 @@
 #requires -Version 7.0
-param([switch]$NoBrowser, [switch]$Check)
+param([switch]$NoBrowser, [switch]$Check, [switch]$Study)
 $ErrorActionPreference = 'Stop'
 Push-Location $PSScriptRoot
 $owned = $false
@@ -7,6 +7,11 @@ $proc = $null
 try {
     if ([Net.NetworkInformation.IPGlobalProperties]::GetIPGlobalProperties().GetActiveTcpListeners().Port -contains 8012) {
         throw 'Port 8012 is occupied. Close the other Java demo first.'
+    }
+    $env:WORLD_STUDY_TICKET = $null
+    if ($Study -and ($NoBrowser -or $Check)) { throw 'A private study requires a local browser.' }
+    if ($Study -and !(Test-Path -LiteralPath '../.runtime/java-study/manifest.json' -PathType Leaf)) {
+        throw '未找到私人试展快照。请用普通启动器开馆，不会自动读取 Vault。'
     }
     $java = (Get-Command java.exe).Source
     & .\mvnw.cmd -ntp -q -DskipTests package
@@ -18,7 +23,15 @@ try {
         $owned = $true
     }
     $url = 'http://127.0.0.1:8012'
-    $proc = Start-Process -FilePath $java -ArgumentList '-jar','target/world-java.jar' -NoNewWindow -PassThru
+    $open = $url
+    if ($Study) {
+        $ticket = [Convert]::ToHexString([Security.Cryptography.RandomNumberGenerator]::GetBytes(32)).ToLowerInvariant()
+        $open = "$url/walk.html?study#ticket=$ticket"
+        $env:WORLD_STUDY_TICKET = $ticket
+    }
+    try {
+        $proc = Start-Process -FilePath $java -ArgumentList '-jar','target/world-java.jar','--server.address=127.0.0.1' -NoNewWindow -PassThru
+    } finally { $env:WORLD_STUDY_TICKET = $null }
     $deadline = [DateTime]::UtcNow.AddSeconds(45)
     $ready = $false
     do {
@@ -34,7 +47,7 @@ try {
     Write-Host "Java 演示馆已启动：$url  |  仅限本机，按 Ctrl+C 停止。"
     Write-Host '测试账号：curator / gallery-a    visitor / gallery-b    operator / gallery-ops'
     if (!$Check) {
-        if (!$NoBrowser) { Start-Process $url }
+        if (!$NoBrowser) { Start-Process $open }
         while (!$proc.WaitForExit(500)) { }
         if ($proc.ExitCode) { throw "Java exited with code $($proc.ExitCode)." }
     }

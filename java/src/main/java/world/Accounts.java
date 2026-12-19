@@ -56,7 +56,9 @@ class Accounts {
             .authorizeHttpRequests(auth -> auth
                 .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
                 .requestMatchers(HttpMethod.POST, "/api/login").permitAll()
-                .requestMatchers(HttpMethod.GET, "/api/holdings", "/media/**", "/api/exhibitions", "/api/exhibitions/*").permitAll()
+                .requestMatchers(HttpMethod.GET, "/api/holdings", "/media/**", "/api/exhibitions", "/api/exhibitions/*",
+                        "/api/museums", "/api/museums/*").permitAll()
+                .requestMatchers(HttpMethod.PUT, "/api/museums/me").hasRole("MEMBER")
                 .requestMatchers("/api/admin/**").hasRole("ADMIN")
                 .requestMatchers("/api/**").authenticated()
                 .anyRequest().permitAll())

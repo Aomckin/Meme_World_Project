@@ -53,7 +53,7 @@ class GalleryTest {
     static void resetTestSchema(JdbcTemplate db) {
         assertThat(db.queryForObject("SELECT CONCAT(DATABASE(),':',@@port,':',CURRENT_USER())", String.class))
             .isEqualTo("world_java_test:13317:world@127.0.0.1");
-        for (String table : List.of("exhibit", "exhibition", "media_job", "upload_attempt", "collection_entry", "artifact", "asset")) {
+        for (String table : List.of("museum", "exhibit", "exhibition", "media_job", "upload_attempt", "collection_entry", "artifact", "asset")) {
             db.update("DELETE FROM world_java_test." + table);
         }
     }
@@ -268,6 +268,50 @@ class GalleryTest {
                 .contentType("application/json").content(draft(id))).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsByteArray();
         return "/api/exhibitions/" + new com.fasterxml.jackson.databind.ObjectMapper().readTree(result).get("id").asLong();
+    }
+
+    @Test void museumOnlyListsPublicExhibitionsAndOpeningTheDoorIsIndependent() throws Exception {
+        var owner = login("curator", "gallery-a");
+        var other = login("visitor", "gallery-b");
+        var admin = login("operator", "gallery-ops");
+        long art = intake.contribute("curator", UUID.randomUUID(), "原图", image).artifactId();
+        catalog.edit("curator", art, "NOT_FOR_DISPLAY");
+        String show = createShow(owner, art);
+        String path = "/api/museums/curator";
+        String settings = "{\"name\":\"月台\",\"intro\":\"末班车\",\"published\":true}";
+        web.perform(get(path)).andExpect(status().isNotFound());
+        web.perform(get(path).session(owner)).andExpect(jsonPath("$.published").value(false))
+            .andExpect(jsonPath("$.shows").isEmpty());
+        web.perform(get("/api/museums/operator").session(admin)).andExpect(status().isNotFound());
+        web.perform(put("/api/museums/me").session(admin).header("X-World-Client","java-mvp")
+            .contentType("application/json").content(settings)).andExpect(status().isForbidden());
+        web.perform(put("/api/museums/me").session(owner).header("X-World-Client","java-mvp")
+            .contentType("application/json").content(settings.replace("true", "\"true\""))).andExpect(status().isUnprocessableEntity());
+        web.perform(put("/api/museums/me").session(owner).header("X-World-Client","java-mvp")
+            .contentType("application/json").content(settings)).andExpect(status().isOk());
+        web.perform(get(path).session(other)).andExpect(jsonPath("$.shows").isEmpty());
+        web.perform(get("/api/museums")).andExpect(jsonPath("$[0].count").value(0)).andExpect(jsonPath("$[0].coverId").isEmpty());
+        web.perform(post(show+"/publish").session(owner).header("X-World-Client","java-mvp")).andExpect(status().isOk());
+        web.perform(get(path)).andExpect(jsonPath("$.shows[0].coverId").value(art))
+            .andExpect(content().string(org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("NOT_FOR_DISPLAY"))));
+        web.perform(get(show)).andExpect(jsonPath("$.items[0].width").value(1280)).andExpect(jsonPath("$.items[0].height").value(600));
+        db.update("UPDATE artifact SET active=FALSE WHERE id=?", art);
+        web.perform(get(path)).andExpect(jsonPath("$.shows[0].count").value(0));
+        web.perform(get("/api/museums")).andExpect(jsonPath("$[0].coverId").isEmpty());
+        web.perform(put("/api/museums/me").session(owner).header("X-World-Client","java-mvp")
+            .contentType("application/json").content(settings.replace("true", "false"))).andExpect(status().isOk());
+        web.perform(get(path).session(other)).andExpect(status().isNotFound());
+        web.perform(get(show)).andExpect(status().isOk());
+    }
+
+    @Test void privateStudyDisabledByDefaultEvenForOperators() throws Exception {
+        var admin = login("operator", "gallery-ops");
+        for (String path : List.of("/study/pieces", "/study/1/original", "/study/1/thumbnail")) {
+            web.perform(get(path).session(admin)).andExpect(status().isNotFound());
+        }
+        web.perform(get("/study/status").session(admin)).andExpect(jsonPath("$.available").value(false));
+        web.perform(post("/study/unlock").session(admin).contentType("application/json").content("{}"))
+            .andExpect(status().isForbidden());
     }
 
     @Test void privateWallRequiresOwnerAndExplicitPublication() throws Exception {

@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="referrer" content="no-referrer">
+  <title>入馆漫游 · 迷因世界</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/rooms/walk.css">
+  <link rel="stylesheet" href="/rooms/rouge.css">
+  <link rel="stylesheet" href="/rooms/salon.css">
+  <link rel="stylesheet" href="/rooms/light.css">
+</head>
+<body>
+  <main id="room" aria-label="展厅漫游"></main>
+  <header class="walk-head walk-hud" hidden>
+    <div class="walk-identity">
+      <a href="/" aria-label="返回展览" title="返回展览">←</a>
+      <div><h1></h1><small></small></div>
+    </div>
+    <nav class="walk-switch walk-glass" aria-label="展厅风格">
+      <button data-style="atrium"><i></i>天光馆 3D</button>
+      <button data-style="heritage"><i></i>绿绸馆 3D</button>
+      <button data-style="rouge"><i></i>朱红连廊</button>
+      <button data-style="salon"><i></i>翡翠沙龙</button>
+      <button data-style="light"><i></i>天光长廊</button>
+    </nav>
+    <div class="walk-tools">
+      <button id="arrange" class="walk-round" title="试排与导览" aria-label="试排与导览"><svg viewBox="0 0 24 24"><path d="M3 7h5m5 0h8M3 17h10m5 0h3"/><circle cx="10.5" cy="7" r="2.5"/><circle cx="15.5" cy="17" r="2.5"/></svg></button>
+      <button id="fullscreen" class="walk-round" title="全屏 · F" aria-label="全屏"><svg viewBox="0 0 24 24"><path d="M9 4H4v5m11-5h5v5M4 15v5h5m6 0h5v-5"/></svg></button>
+      <button id="quiet" class="walk-round" title="隐去控件 · H" aria-label="隐去控件"><svg viewBox="0 0 24 24"><path d="M2 12Q12 -2 22 12Q12 26 2 12Z"/><circle cx="12" cy="12" r="3.5"/></svg></button>
+    </div>
+  </header>
+  <footer class="walk-foot walk-hud" hidden>
+    <span class="walk-tip">拖动画面沿墙移动　·　点画近看　·　穿门换厅</span>
+    <div class="walk-dock walk-glass">
+      <button id="left" aria-label="沿墙向左" title="沿墙向左 · ←"><svg viewBox="0 0 24 24"><path d="m14 5-7 7 7 7"/></svg></button>
+      <button id="room-index" title="选择展厅" aria-label="选择展厅"><span aria-live="polite"></span></button>
+      <button id="right" aria-label="沿墙向右" title="沿墙向右 · →"><svg viewBox="0 0 24 24"><path d="m10 5 7 7-7 7"/></svg></button>
+    </div>
+    <div class="walk-passage"><button id="reset" class="walk-glass" title="回入口 · R" hidden>回入口</button><button id="previous" class="walk-round" title="上一厅 · PageUp" aria-label="上一厅">←</button><button id="next" class="walk-glass" title="下一厅 · PageDown">下一厅 →</button></div>
+  </footer>
+  <button hidden id="restore" class="walk-round" aria-label="恢复控件">•••</button>
+  <dialog id="guide">
+    <header><h2>展厅导览</h2><button aria-label="关闭导览" data-close>×</button></header>
+    <p>左右拖动或按 ← → 沿墙移动。点画作近看，点门或按 PageDown 前往下一厅。按 H 隐藏控件。</p>
+    <section id="tuning" aria-label="漫游手感" hidden>
+      <header><h3>漫游手感</h3><button id="tuning-reset" type="button">恢复默认</button></header>
+      <label for="move-speed">移动速度</label>
+      <input id="move-speed" name="speed" type="range" min="25" max="200" step="5" value="100">
+      <output for="move-speed">100%</output>
+      <label for="look-sensitivity">鼠标灵敏度</label>
+      <input id="look-sensitivity" name="sensitivity" type="range" min="25" max="200" step="5" value="100">
+      <output for="look-sensitivity">100%</output>
+    </section>
+    <div class="walk-layout">
+      <label>每厅展项<select id="capacity"><option value="2">2 件 · 留白</option><option value="4">4 件 · 舒展</option><option value="6" selected>6 件 · 丰富</option></select></label>
+      <label>画幅大小<input type="range" id="scale" min="75" max="100" value="100" step="5"></label>
+    </div>
+    <small>试排仅改变当前浏览视图，不改动展览记录。</small>
+    <div id="rooms" aria-label="跳到展厅"></div>
+  </dialog>
+  <section id="closeup" aria-label="近看画作" hidden>
+    <button id="before" class="walk-round" aria-label="上一件">‹</button>
+    <button id="close" class="walk-glass">退后 <small>Esc</small></button>
+    <button id="after" class="walk-round" aria-label="下一件">›</button>
+    <a class="walk-glass" hidden>藏品详情 ↗</a>
+  </section>
+  <section class="walk-empty" role="status"><h1>正在开馆…</h1><p></p><a href="/">返回首页</a></section>
+  <script type="module" src="/rooms/entry.js"></script>
+  <noscript>请启用 JavaScript 进入漫游展厅。</noscript>
+</body>
+</html>

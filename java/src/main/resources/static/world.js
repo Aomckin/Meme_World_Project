@@ -5,7 +5,8 @@ const rooms = {
   public: ['01　／　PUBLIC ARCHIVE', '公共馆藏', '每件原作只入藏一次，每个人都能留下自己的注解。', '/api/holdings'],
   mine: ['02　／　MY COLLECTION', '我的收藏', '备注仅自己可见。移除收藏不会撤回公共作品。', '/api/collection'],
   exhibitions: ['03　／　EXHIBITIONS', '主题展览', '挑几件收藏，写一段序言，让别人也能逛逛你的展墙。', '/api/exhibitions'],
-  admin: ['04　／　REGISTRAR', '馆藏管理', '下架后暂停展示与下载，保留收藏和备注，恢复后重新开放。', '/api/admin/holdings'],
+  museums: ['04　／　MUSEUMS', '个人展馆', '从一位馆长的展馆出发，逛逛他们公开的展览。', '/api/museums'],
+  admin: ['05　／　REGISTRAR', '馆藏管理', '下架后暂停展示与下载，保留收藏和备注，恢复后重新开放。', '/api/admin/holdings'],
 };
 const works = $('#works');
 const login = $('#login');
@@ -71,6 +72,7 @@ async function run(button, action) {
 
 function setUser(current) {
   user = current;
+  $('#study-link').hidden = true;
   $('#identity').textContent = user?.username || '';
   $('#session').textContent = user ? '退出' : '登录';
   $('#session').disabled = false;
@@ -92,9 +94,9 @@ function selectRoom(next) {
   $('#title').textContent = name;
   $('#summary').textContent = summary;
   galleryMode(false);
-  if (location.search) history.replaceState(null, '', '/');
+  if (location.search || location.hash) history.replaceState(null, '', '/');
   $('#new-exhibition').hidden = room !== 'exhibitions' || !user || user.admin;
-  $('#contribute').hidden = !!user?.admin || room === 'exhibitions';
+  $('#contribute').hidden = !!user?.admin || room === 'exhibitions' || room === 'museums';
   for (const button of document.querySelectorAll('nav button')) {
     if (button.dataset.room === room) button.setAttribute('aria-current', 'page');
     else button.removeAttribute('aria-current');
@@ -260,6 +262,7 @@ async function show(next) {
   try {
     const items = await api(rooms[room][3]);
     if (room === 'exhibitions') return exhibitionList(items);
+    if (room === 'museums') return museumList(items);
     if (room === 'admin') await showJobs();
     const saved = room === 'public' && user && !user.admin ? await api('/api/collection') : [];
     const ids = new Set(saved.map(item => item.id));
@@ -366,9 +369,20 @@ form.onsubmit = event => {
 
 document.addEventListener('DOMContentLoaded', () => run($('#refresh'), async () => {
   setUser(await api('/api/me'));
-  const id = new URLSearchParams(location.search).get('exhibition');
+  const params = new URLSearchParams(location.search);
+  const id = params.get('exhibition');
+  const museum = params.get('museum');
+  const focus = location.hash;
+  $('#study-link').hidden = !(await api('/study/status')).available;
   if (/^[1-9]\d*$/.test(id)) {
     selectRoom('exhibitions');
     await visit(id);
+    if (/^#work-\d+$/.test(focus)) {
+      const piece = document.getElementById(focus.slice(1));
+      if (piece) { history.replaceState(null, '', focus); piece.scrollIntoView({block:'center'}); }
+    }
+  } else if (museum && /^[a-z0-9_-]+$/.test(museum)) {
+    selectRoom('museums');
+    await visitMuseum(museum);
   } else await show('public');
 }));

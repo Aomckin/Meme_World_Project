@@ -93,7 +93,7 @@ input[type=checkbox] { accent-color: var(--green); flex: none; width: 18px; heig
 @media (max-width: 760px) {
   .top { flex-wrap: wrap; gap: 6px; padding-top: 13px; }
   .account { gap: 10px; }
-  nav { order: 3; width: 100%; }
+  nav { order: 3; width: 100%; overflow-x: auto; gap: clamp(12px, 4vw, 22px); justify-content: space-between; }
   nav button { min-height: 46px; }
   .intro { grid-template-columns: 1fr; padding: 27px 0; gap: 0; position: relative; }
   .intro p { max-width: 19em; width: 62%; font-size: .91rem; }

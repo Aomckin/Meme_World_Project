@@ -1,0 +1,9 @@
+.museum-tools { grid-column: 1/-1; display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.museum-tools small { max-width: 35em; }
+.museum-shows { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(315px, 100%), 1fr)); gap: 24px; margin-top: 24px; }
+.museum-shows .links { justify-content: space-between; gap: 6px; }
+.museum-shows .links a { color: var(--gold); }
+#museum-form { max-width: 600px; margin: 0 auto 36px; padding: clamp(16px, 4vw, 28px); display: grid; gap: 16px; background: var(--paper); border: 1px solid var(--line); }
+#museum-form textarea { min-height: 100px; }
+#museum-form .consent { flex-wrap: wrap; }
+#museum-form small { display: block; }

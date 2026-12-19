@@ -7,6 +7,8 @@ function galleryMode(detail) {
   $('.intro').hidden = $('.bar').hidden = works.hidden = detail;
   $('#exhibition-space').hidden = !detail;
   stage.replaceChildren();
+  $('#back-exhibitions').textContent = '←　全部展览';
+  $('#back-exhibitions').onclick = e => run(e.currentTarget, () => show('exhibitions'));
 }
 
 function setPicture(img, id, title) {
@@ -45,7 +47,6 @@ function exhibitionList(entries) {
 }
 
 $('#new-exhibition').onclick = e => run(e.currentTarget, () => studio());
-$('#back-exhibitions').onclick = e => run(e.currentTarget, () => show('exhibitions'));
 
 async function studio(draft) {
   const collection = await api('/api/collection');
@@ -142,6 +143,10 @@ async function visit(id) {
   $('#exhibition-view .eyebrow').textContent = show.published ? 'ON VIEW　／　公开展出' : 'PREVIEW　／　仅自己可见';
   $('#exhibition-view .credit').textContent = `策展人　${show.owner}　·　${show.items.length} 件作品`;
   $('#exhibition-view .introduction').textContent = show.intro;
+  if (show.items.length) {
+    $('#enter-walk').hidden = false;
+    $('#enter-walk').href = `/walk.html?exhibition=${id}`;
+  }
   if (show.published) {
     $('#exhibition-link').href = url;
     $('#exhibition-link').hidden = false;
@@ -162,6 +167,7 @@ async function visit(id) {
   show.items.forEach((item, index) => {
     const card = createCard('#exhibit-template', {...item, id: item.artifactId});
     card.dataset.frame = item.frame;
+    card.id = `work-${item.artifactId}`;
     card.querySelector('.number').textContent = `NO. ${String(index + 1).padStart(2,'0')}`;
     card.querySelector('.credit').textContent = `贡献者　${item.contributor}`;
     card.querySelector('.plaque').textContent = item.caption;

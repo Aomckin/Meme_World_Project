@@ -8,6 +8,8 @@
   <script defer src="/world.js"></script>
   <script defer src="/exhibitions.js"></script>
   <link rel="stylesheet" href="/exhibitions.css">
+  <script defer src="/museums.js"></script>
+  <link rel="stylesheet" href="/museums.css">
 </head>
 <body>
   <header>
@@ -17,6 +19,7 @@
         <button data-room="public" aria-current="page">公共馆藏</button>
         <button data-room="mine" hidden>我的收藏</button>
         <button data-room="exhibitions">主题展览</button>
+        <button data-room="museums">个人展馆</button>
         <button data-room="admin" hidden>馆藏管理</button>
       </nav>
       <div class="account"><span id="identity"></span><button id="session" disabled>登录</button></div>
@@ -30,6 +33,7 @@
         <p id="summary">每件原作只入藏一次，每个人都能留下自己的注解。</p>
         <button class="primary" id="contribute" disabled>＋　贡献作品</button>
         <button class="primary" id="new-exhibition" hidden>新建展览</button>
+        <a id="study-link" href="/walk.html?study" hidden>私人试展　·　200 件 →</a>
       </div>
       <svg class="hall" viewBox="0 0 480 230" aria-hidden="true">
         <defs>
@@ -74,7 +78,7 @@
       <div id="tasks"></div>
     </details>
   </main>
-  <footer><div class="wrap"><span>MEME WORLD　 /　 JAVA</span>独立演示馆 · 与 Python 版不共享账号、数据库和媒体，不提供本机私藏。</div></footer>
+  <footer><div class="wrap"><span>MEME WORLD　 /　 JAVA</span>本机演示馆 · 只有明确贡献的作品才会进入公共馆藏。</div></footer>
 
   <dialog id="login" aria-labelledby="login-title">
     <form id="login-form" method="dialog">
@@ -100,6 +104,27 @@
     </form>
   </dialog>
 
+  <template id="museum-actions">
+    <div class="museum-tools"><small>每个账号都有一间展馆。开放后只展示你已公开的展览。</small><button id="my-museum" class="primary">我的展馆</button></div>
+  </template>
+  <template id="museum-home">
+    <section>
+      <div class="exhibition-heading">
+        <div class="eyebrow" id="museum-label"></div>
+        <h1 id="museum-title"></h1><p class="credit" id="museum-credit"></p>
+        <p class="introduction" id="museum-intro"></p>
+        <div class="owner-actions"><button id="edit-museum" hidden>编辑展馆</button></div>
+      </div>
+      <form id="museum-form" hidden>
+        <label>展馆名称<input name="name" maxlength="60" required></label>
+        <label>展馆简介<textarea name="intro" maxlength="600"></textarea></label>
+        <label class="consent"><input name="published" type="checkbox">开放展馆，加入展馆目录</label>
+        <small>关馆只隐藏这间展馆，已公开的展览仍可单独访问。要停止展出，请在「主题展览」撤展。</small>
+        <button class="primary" id="save-museum">保存展馆</button>
+      </form>
+      <h2>正在展出</h2><div class="museum-shows"></div>
+    </section>
+  </template>
   <template id="exhibition-listing">
     <article class="exhibition-card">
       <div class="poster"><img loading="lazy" alt=""><span aria-hidden="true" hidden>空厅</span></div>
@@ -157,6 +182,7 @@
         <h1 id="exhibition-title"></h1>
         <p class="credit"></p>
         <p class="introduction"></p>
+        <a id="enter-walk" hidden>入馆漫游　→</a>
         <a id="exhibition-link" target="_blank" rel="noopener" hidden>本场展览链接 ↗</a>
         <div class="owner-actions" hidden>
           <button id="edit-exhibition">编辑展览</button>
