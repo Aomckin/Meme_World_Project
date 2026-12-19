@@ -2,6 +2,8 @@
 
 从自己的收藏里挑图办展，去别人的展馆串门，再把喜欢的作品带回来。**现在只维护一个 Java 应用**：个人展馆、二维展墙和五种漫游方式共用同一套展览和媒体权限。
 
+**先看图：** [同一张图，两个人怎么收藏和办展？](docs/architecture.png) · [可放大的 SVG 源图](docs/architecture.svg)。先看上半部的两条收藏记录，再看下半部浏览器、Java 和存储各管什么。想追到代码，可以从[点击收藏](java/src/main/java/world/GalleryApi.java#L50-L56)读到[写入个人记录](java/src/main/java/world/Catalog.java#L47-L48)，再看[展项如何引用收藏](java/src/main/resources/schema.sql#L37-L48)。
+
 ## 在这台电脑上打开
 
 | 想做什么 | 双击入口 | 打开后 |

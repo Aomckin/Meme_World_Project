@@ -1,0 +1,157 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="1576" viewBox="0 0 1280 1576" role="img" aria-labelledby="title desc" lang="zh-CN">
+  <title id="title">迷因世界 · 系统架构｜同一张图，两个人怎么收藏和办展？</title>
+  <desc id="desc">甲贡献一张图，乙从公共馆藏收藏它。两人共享一件作品，但各有收藏和私人备注。展项引用策展人的收藏。浏览器调用一个 Java 应用，应用管理 MySQL 记录、本地文件与可选 Redis。200 件私人试展直接读取授权快照，不进入公共馆藏。</desc>
+  <defs>
+    <style>
+      text{font-family:'Microsoft YaHei','PingFang SC','Noto Sans CJK SC',sans-serif;fill:#142f39}
+      .strong{font-weight:700}.h2{font-size:31px;font-weight:700}.h3{font-size:26px;font-weight:700}
+      .body{font-size:22px}.small{font-size:20px}.code{font-family:Consolas,'Liberation Mono',monospace;font-size:20px}
+      .brand{font-family:'Segoe UI',sans-serif;font-size:18px;font-weight:700;letter-spacing:3px}
+      .muted{fill:#47616a}.green{fill:#08695e}.warm{fill:#a64625}.purple{fill:#62468c}
+      .white{fill:#fff}.light{fill:#d7e9e9}.mint{fill:#8fe2c6}
+      .box{fill:#fff;stroke:#cddbdc;stroke-width:2}.tealbox{fill:#e4f5ef;stroke:#9ecfc3;stroke-width:2}
+      .ln{fill:none;stroke:#61838a;stroke-width:3.3;stroke-linejoin:round;stroke-linecap:round}
+      .icon{fill:none;stroke:currentColor;stroke-width:3;stroke-linecap:round;stroke-linejoin:round}
+    </style>
+    <marker id="arr" markerWidth="10" markerHeight="10" refX="7" refY="5" orient="auto-start-reverse" markerUnits="userSpaceOnUse"><path d="M0 0L9 5L0 10Z" fill="#61838a"/></marker>
+    <marker id="pa" markerWidth="12" markerHeight="12" refX="9" refY="6" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0L11 6L0 12Z" fill="#8064a8"/></marker>
+    <clipPath id="arch"><path d="M974 175V126a99 99 0 0 1 198 0v49Z"/></clipPath>
+    <symbol id="art" viewBox="0 0 110 74">
+      <rect width="110" height="74" rx="3" fill="#f7d891"/>
+      <circle cx="74" cy="23" r="13" fill="#fff9d8"/>
+      <path d="M0 45L30 19L72 55L110 32V74H0Z" fill="#5aa79c"/>
+      <path d="M0 58L33 46L48 51L87 38L110 45V74H0Z" fill="#205060"/>
+      <path d="M0 69L60 55L110 49V74H0Z" fill="#e88255"/>
+      <path d="M0 69L60 55L110 49M27 74L64 58L110 51" stroke="#fff5d7" fill="none" stroke-width="2"/>
+    </symbol>
+    <g id="book" class="icon"><path d="M0 1Q0 -2 3 -2H27Q30 -2 30 1V36L15 26L0 36Z"/></g>
+    <g id="wall" class="icon"><rect width="34" height="29" rx="2"/><path d="M6 21L13 13L19 18L23 15L28 21M4 35H30"/><circle cx="24" cy="8" r="2"/></g>
+  </defs>
+  <rect width="1280" height="1576" fill="#f6f8f6"/>
+
+  <!-- 栏头：自制图形，不使用试展图片。 -->
+  <g id="heading">
+    <rect width="1280" height="174" fill="#132f3a"/>
+    <path d="M64 59V46a12 12 0 0 1 24 0v13h-6V46a6 6 0 0 0-12 0v13Z" fill="#8fe2c6"/>
+    <text x="104" y="55" class="brand mint">MEME WORLD</text>
+    <text x="292" y="55" class="small light">迷因世界计划　/　Java 应用架构</text>
+    <text x="62" y="126" class="strong white" font-size="47">同一张图，两个人怎么收藏和办展？</text>
+    <g clip-path="url(#arch)">
+      <rect x="970" y="25" width="206" height="150" fill="#f7d891"/>
+      <circle cx="1103" cy="75" r="27" fill="#fffbde"/>
+      <path d="M962 136L1026 75L1110 142L1177 103V175H962Z" fill="#5aa79c"/>
+      <path d="M965 152L1035 123L1066 136L1131 107L1180 125V175H965Z" fill="#245767"/>
+      <path d="M970 170L1080 140L1181 128V176H970Z" fill="#e88255"/>
+      <path d="M970 170L1080 140L1181 128M1026 175L1085 146L1181 132" stroke="#fff5d7" fill="none" stroke-width="3"/>
+    </g>
+    <path d="M958 174V126a115 115 0 0 1 230 0v48M942 174V126a131 131 0 0 1 262 0v48" stroke="#8fe2c6" opacity=".43" stroke-width="2" fill="none"/>
+  </g>
+
+  <!-- 读图一：同一份有效原件，一件公共作品，两条个人收藏。 -->
+  <g id="ownership">
+    <text x="64" y="236" class="h2 green">01</text><text x="128" y="236" class="h2">哪些数据共用，哪些各自保留？</text>
+    <text x="1216" y="234" text-anchor="end" class="body muted">例：甲公开贡献《晚霞》，乙把它加入收藏</text>
+    <g class="ln" marker-end="url(#arr)">
+      <path d="M279 385H317"/><path d="M542 385H572V322H598"/><path d="M572 385V450H598"/>
+      <path d="M900 322H951"/>
+    </g>
+    <circle cx="572" cy="385" r="5" fill="#61838a"/>
+    <rect x="64" y="290" width="215" height="190" rx="16" class="tealbox"/>
+    <use href="#art" x="116" y="310" width="110" height="74"/>
+    <text x="171" y="423" class="h3 green" text-anchor="middle">一份原件</text>
+    <text x="171" y="455" class="code green" text-anchor="middle">asset</text>
+    <rect x="325" y="290" width="217" height="190" rx="16" class="tealbox"/>
+    <rect x="359" y="311" width="149" height="70" rx="5" fill="#fff" stroke="#73b7a8" stroke-width="2"/>
+    <use href="#art" x="369" y="323" width="69" height="46.4"/>
+    <path d="M450 332H495M450 343H489M450 361H475" fill="none" stroke="#63a99b" stroke-width="4"/>
+    <text x="433" y="423" class="h3 green" text-anchor="middle">一件公共藏品</text>
+    <text x="433" y="455" class="code green" text-anchor="middle">artifact</text>
+    <g id="individual-notes">
+      <rect x="606" y="271" width="294" height="102" rx="14" class="box"/>
+      <circle cx="644" cy="322" r="23" fill="#1d576b"/><text x="644" y="330" text-anchor="middle" class="body strong white">甲</text>
+      <text x="680" y="312" class="body strong">甲的收藏</text><text x="680" y="346" class="small muted">私密备注：家乡的山</text>
+      <rect x="606" y="399" width="294" height="102" rx="14" class="box"/>
+      <circle cx="644" cy="450" r="23" fill="#1d576b"/><text x="644" y="458" text-anchor="middle" class="body strong white">乙</text>
+      <text x="680" y="440" class="body strong">乙的收藏</text><text x="680" y="474" class="small muted">私密备注：旅行灵感</text>
+    </g>
+    <rect x="958" y="271" width="258" height="130" rx="14" fill="#fff0e6" stroke="#e9b295" stroke-width="2"/>
+    <use href="#wall" x="980" y="292" color="#aa4b29"/>
+    <text x="1030" y="319" class="h3 warm">甲的展项</text>
+    <text x="980" y="355" class="body">铭牌：日落之前</text><text x="980" y="384" class="code warm">exhibit</text>
+    <text x="960" y="439" class="small muted">展项引用甲的收藏，</text><text x="960" y="470" class="small muted">不会带出任何私人备注。</text>
+    <rect x="64" y="527" width="1152" height="61" rx="11" fill="#e4ecee"/>
+    <use href="#book" transform="translate(88 543) scale(.78)" color="#275c6c"/>
+    <text x="129" y="566" class="body"><tspan class="strong">如果乙移除收藏：</tspan>乙的收藏记录（collection_entry）随之删除，甲的展项和公共藏品都还在。</text>
+  </g>
+
+  <!-- 读图二：横向并列的是职责，不是相互调用的微服务。 -->
+  <g id="runtime">
+    <text x="64" y="654" class="h2 green">02</text><text x="128" y="654" class="h2">从点击收藏到进馆看展，谁在工作？</text>
+    <rect x="64" y="688" width="1152" height="104" rx="16" class="box"/>
+    <g transform="translate(92 716)" class="icon" color="#1d576b"><rect width="61" height="46" rx="5"/><path d="M0 13H61M8 7H11M17 7H20M27 7H30M10 22H34M10 31H49"/></g>
+    <text x="179" y="734" class="h3">浏览器</text><text x="179" y="766" class="small muted">HTML · JS · WebGL</text>
+    <path d="M406 709V771" stroke="#cddbdc" stroke-width="2"/>
+    <text x="447" y="749" class="h3">收藏作品</text><path d="M573 740H644" class="ln" marker-end="url(#arr)"/>
+    <text x="668" y="749" class="h3">布展并公开</text><path d="M824 740H889" class="ln" marker-end="url(#arr)"/>
+    <text x="916" y="734" class="h3">二维展墙 / 五种漫游</text><text x="916" y="766" class="small muted">共用同一份展项数据</text>
+    <path d="M640 799V841" class="ln" marker-start="url(#arr)" marker-end="url(#arr)"/>
+    <text x="661" y="827" class="small muted">同源 HTTP 请求与响应</text>
+    <rect x="64" y="849" width="1152" height="285" rx="18" fill="#173c47"/>
+    <text x="92" y="898" class="h3 white">Java 21 · Spring Boot 单体</text>
+    <text x="1188" y="896" class="body light" text-anchor="end">Spring Security 识别会话和角色，业务接口核对访问权限</text>
+    <path d="M92 921H1188M450 946V1106M826 946V1106" fill="none" stroke="#48717a" stroke-width="2"/>
+    <g id="intake">
+      <text x="95" y="971" class="h3 mint">入藏与收藏</text>
+      <text x="95" y="1006" class="code light">Intake · Catalog</text>
+      <text x="95" y="1052" class="body white">明确公开后，按原件指纹去重</text>
+      <text x="95" y="1088" class="body white">按账号保存收藏与私人备注</text>
+    </g>
+    <g id="shows">
+      <text x="481" y="971" class="h3 mint">展览与展馆</text>
+      <text x="481" y="1006" class="code light">Exhibitions · Museums</text>
+      <text x="481" y="1052" class="body white">展览先私密预览，再主动公开</text>
+      <text x="481" y="1088" class="body white">个人展馆只列已公开的展览</text>
+    </g>
+    <g id="media">
+      <text x="857" y="971" class="h3 mint">读图与后台任务</text>
+      <text x="857" y="1006" class="code light">GalleryApi · MediaJobs</text>
+      <text x="857" y="1052" class="body white">先查是否在架，再取图或缓存</text>
+      <text x="857" y="1088" class="body white">后台生成缩略图、清理副本</text>
+    </g>
+    <!-- 数据层由应用统一访问，各业务职责与存储不是一一对应。 -->
+    <g class="ln">
+      <path d="M640 1134V1185" marker-end="url(#arr)"/>
+      <path d="M640 1158H250Q248 1158 248 1160V1185" marker-end="url(#arr)"/>
+      <path d="M640 1158H1032V1185" stroke-dasharray="6 7" marker-end="url(#arr)"/>
+    </g>
+    <circle cx="640" cy="1158" r="5" fill="#61838a"/>
+    <g id="data-stores">
+      <rect x="64" y="1192" width="368" height="144" class="box" rx="14"/>
+      <g transform="translate(90 1216)" class="icon" color="#08695e"><ellipse cx="19" cy="7" rx="19" ry="7"/><path d="M0 7V34a19 7 0 0 0 38 0V7M0 20a19 7 0 0 0 38 0"/></g>
+      <text x="146" y="1246" class="h3">MySQL 8</text>
+      <text x="90" y="1285" class="body">存作品、收藏和展览记录</text><text x="90" y="1316" class="small muted">也记下上传尝试和待办任务</text>
+      <rect x="456" y="1192" width="368" height="144" class="box" rx="14"/>
+      <g transform="translate(483 1217)" class="icon" color="#08695e"><path d="M0 34V4Q0 0 5 0H15L21 7H39Q43 7 43 11V34Q43 37 39 37H4Q0 37 0 34ZM0 15H43"/></g>
+      <text x="543" y="1246" class="h3">本机文件目录</text>
+      <text x="483" y="1285" class="body">存原图和缩略图的实际内容</text><text x="483" y="1316" class="small muted">浏览器不能直接访问文件</text>
+      <rect x="848" y="1192" width="368" height="144" fill="#fff" rx="14" stroke="#90a8ac" stroke-width="2" stroke-dasharray="8 6"/>
+      <g transform="translate(876 1216)" class="icon" color="#08695e"><path d="M0 11L21 1L42 11L21 21ZM0 20L21 30L42 20M0 29L21 39L42 29"/></g>
+      <text x="934" y="1246" class="h3">Redis</text><text x="1188" y="1245" class="small green strong" text-anchor="end">可选</text>
+      <text x="875" y="1285" class="body">缓存小图、共享上传额度</text><text x="875" y="1316" class="small muted">默认关闭，不决定谁有权看图</text>
+    </g>
+  </g>
+
+  <!-- 独立数据路径：只复用 Java 应用与浏览界面。 -->
+  <g id="private-study">
+    <rect x="64" y="1381" width="1152" height="153" rx="16" fill="#eeeaf7"/>
+    <g transform="translate(93 1408)" class="icon" color="#62468c"><rect y="13" width="33" height="25" rx="5"/><path d="M7 13V9a9.5 9.5 0 0 1 19 0V13M16.5 23V29"/></g>
+    <text x="143" y="1438" class="h3 purple">本机私人试展</text>
+    <text x="94" y="1492" class="body purple">同一个应用，另一条读图路径</text>
+    <path d="M408 1409V1506" stroke="#cbbfe0" stroke-width="2"/>
+    <text x="446" y="1441" class="body strong purple">200 张本机原图</text>
+    <path d="M637 1433H684M909 1433H956" fill="none" stroke="#8064a8" stroke-width="3" marker-end="url(#pa)"/>
+    <text x="704" y="1441" class="body strong purple">Study 会话授权</text>
+    <text x="979" y="1441" class="body strong purple">同一套漫游界面</text>
+    <text x="446" y="1492" class="body">只读授权快照，不连接运行中的 Vault，不写入公共馆藏。</text>
+  </g>
+</svg>
