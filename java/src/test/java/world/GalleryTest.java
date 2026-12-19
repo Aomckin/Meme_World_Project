@@ -53,7 +53,8 @@ class GalleryTest {
     static void resetTestSchema(JdbcTemplate db) {
         assertThat(db.queryForObject("SELECT CONCAT(DATABASE(),':',@@port,':',CURRENT_USER())", String.class))
             .isEqualTo("world_java_test:13317:world@127.0.0.1");
-        for (String table : List.of("museum", "exhibit", "exhibition", "media_job", "upload_attempt", "collection_entry", "artifact", "asset")) {
+        for (String table : List.of("curation_request", "curation_hint", "exhibition_revision", "museum", "exhibit", "exhibition",
+                "media_job", "upload_attempt", "collection_entry", "artifact", "asset")) {
             db.update("DELETE FROM world_java_test." + table);
         }
     }
@@ -263,6 +264,12 @@ class GalleryTest {
             """.formatted(id);
     }
 
+    private org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder visibility(
+            String path, String action, MockHttpSession user, int version) {
+        return post(path+"/"+action).session(user).header("X-World-Client","java-mvp")
+            .contentType("application/json").content("{\"expectedVersion\":"+version+"}");
+    }
+
     private String createShow(MockHttpSession owner, long id) throws Exception {
         var result = web.perform(post("/api/exhibitions").session(owner).header("X-World-Client", "java-mvp")
                 .contentType("application/json").content(draft(id))).andExpect(status().isOk())
@@ -291,7 +298,7 @@ class GalleryTest {
             .contentType("application/json").content(settings)).andExpect(status().isOk());
         web.perform(get(path).session(other)).andExpect(jsonPath("$.shows").isEmpty());
         web.perform(get("/api/museums")).andExpect(jsonPath("$[0].count").value(0)).andExpect(jsonPath("$[0].coverId").isEmpty());
-        web.perform(post(show+"/publish").session(owner).header("X-World-Client","java-mvp")).andExpect(status().isOk());
+        web.perform(visibility(show,"publish",owner,1)).andExpect(status().isOk());
         web.perform(get(path)).andExpect(jsonPath("$.shows[0].coverId").value(art))
             .andExpect(content().string(org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("NOT_FOR_DISPLAY"))));
         web.perform(get(show)).andExpect(jsonPath("$.items[0].width").value(1280)).andExpect(jsonPath("$.items[0].height").value(600));
@@ -332,14 +339,14 @@ class GalleryTest {
         web.perform(put(path).session(other).header("X-World-Client","java-mvp").contentType("application/json").content(draft(art)))
             .andExpect(status().isNotFound());
         web.perform(post(path+"/publish").header("X-World-Client","java-mvp")).andExpect(status().isUnauthorized());
-        web.perform(post(path+"/publish").session(owner).header("X-World-Client","java-mvp")).andExpect(status().isOk());
+        web.perform(visibility(path,"publish",owner,1)).andExpect(status().isOk());
         web.perform(get(path)).andExpect(status().isOk()).andExpect(jsonPath("$.items[0].artifactId").value(art))
             .andExpect(jsonPath("$.items[0].note").doesNotExist())
             .andExpect(content().string(org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("NOT_FOR_DISPLAY"))));
         web.perform(put(path).session(owner).header("X-World-Client","java-mvp").contentType("application/json").content(draft(art)))
             .andExpect(status().isConflict());
         web.perform(post("/api/collection/"+art).session(other).header("X-World-Client","java-mvp")).andExpect(status().isOk());
-        web.perform(post(path+"/withdraw").session(owner).header("X-World-Client","java-mvp")).andExpect(status().isOk());
+        web.perform(visibility(path,"withdraw",owner,2)).andExpect(status().isOk());
         web.perform(get(path).session(other)).andExpect(status().isNotFound());
         assertThat(catalog.collection("visitor").getFirst().note()).isEmpty();
         assertThat(catalog.collection("curator").getFirst().note()).isEqualTo("NOT_FOR_DISPLAY");
@@ -350,10 +357,10 @@ class GalleryTest {
         long art = intake.contribute("curator", UUID.randomUUID(), "上弦月", image).artifactId();
         String path = createShow(owner, art);
         db.update("UPDATE artifact SET active=FALSE WHERE id=?", art);
-        web.perform(post(path+"/publish").session(owner).header("X-World-Client","java-mvp")).andExpect(status().isConflict());
+        web.perform(visibility(path,"publish",owner,1)).andExpect(status().isConflict());
         web.perform(get(path)).andExpect(status().isNotFound());
         db.update("UPDATE artifact SET active=TRUE WHERE id=?", art);
-        web.perform(post(path+"/publish").session(owner).header("X-World-Client","java-mvp")).andExpect(status().isOk());
+        web.perform(visibility(path,"publish",owner,1)).andExpect(status().isOk());
         db.update("UPDATE artifact SET active=FALSE WHERE id=?", art);
         web.perform(get(path)).andExpect(jsonPath("$.items").isEmpty());
         web.perform(get("/api/exhibitions")).andExpect(jsonPath("$[0].count").value(0)).andExpect(jsonPath("$[0].coverId").isEmpty());
@@ -377,7 +384,7 @@ class GalleryTest {
         long second = intake.contribute("visitor", UUID.randomUUID(), "乙", secondImage.toByteArray()).artifactId();
         String path = createShow(owner, first);
         String ordered = """
-            {"title":"月台","intro":"二号线","items":[{"artifactId":%d,"caption":"夜","frame":"black"},
+            {"expectedVersion":1,"title":"月台","intro":"二号线","items":[{"artifactId":%d,"caption":"夜","frame":"black"},
             {"artifactId":%d,"caption":"昼","frame":"walnut"}]}
             """.formatted(second, first);
         web.perform(put(path).session(owner).header("X-World-Client","java-mvp").contentType("application/json").content(ordered))
@@ -386,7 +393,7 @@ class GalleryTest {
             .andExpect(jsonPath("$.items[0].caption").value("月升"));
         catalog.collect("curator", second);
         for (String invalid : List.of(ordered.replace("black", "blue"), ordered.replace(":"+second+",", ":"+first+","),
-                "{\"title\":\"空展\",\"intro\":\"\",\"items\":[]}")) {
+                "{\"expectedVersion\":1,\"title\":\"空展\",\"intro\":\"\",\"items\":[]}")) {
             web.perform(put(path).session(owner).header("X-World-Client","java-mvp").contentType("application/json").content(invalid))
                 .andExpect(status().isUnprocessableEntity());
         }
@@ -397,7 +404,7 @@ class GalleryTest {
         web.perform(get("/api/exhibitions").session(owner)).andExpect(jsonPath("$[0].coverId").value(second));
         db.update("UPDATE artifact SET active=FALSE WHERE id=?", second);
         web.perform(get("/api/exhibitions").session(owner)).andExpect(jsonPath("$[0].coverId").value(first));
-        web.perform(post(path+"/publish").session(owner).header("X-World-Client","java-mvp")).andExpect(status().isConflict());
+        web.perform(visibility(path,"publish",owner,2)).andExpect(status().isConflict());
     }
 
     @Test void warmRedisPreviewStillRequiresLiveVisibility() throws Exception {

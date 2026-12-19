@@ -20,7 +20,7 @@ try {
 pwsh -NoProfile -File java/verify.ps1
 ```
 
-**主套件会清空专用 `world_java_test` 八张实验表**，包括上次浏览器生成的样本。连接固定 `127.0.0.1:13317`，清理前断言库、端口和账号；不用正式数据，不要传入其他数据源。若只练性能，先在仓库根执行 `pwsh -NoProfile -File java/mysql-lab.ps1 status`，未运行时用 `start` 替代 `status`；仅当本次自己启动了实验库才在结束后用 `stop` 关闭。确认已就绪，再单独执行：
+**主套件会清空专用 `world_java_test` 十一张实验表**，包括上次浏览器生成的样本。连接固定 `127.0.0.1:13317`，清理前断言库、端口和账号；不用正式数据，不要传入其他数据源。若只练性能，先在仓库根执行 `pwsh -NoProfile -File java/mysql-lab.ps1 status`，未运行时用 `start` 替代 `status`；仅当本次自己启动了实验库才在结束后用 `stop` 关闭。确认已就绪，再单独执行：
 
 ```powershell
 Push-Location java

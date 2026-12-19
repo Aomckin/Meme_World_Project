@@ -75,6 +75,34 @@ CREATE TABLE IF NOT EXISTS media_job (
   INDEX runnable(state, due_at, id)
 ) ENGINE=InnoDB;
 
+-- Side tables keep existing installations compatible with the CREATE-only schema grant.
+-- An exhibition without a revision row is version 1 (including pre-agent drafts).
+CREATE TABLE IF NOT EXISTS exhibition_revision (
+  exhibition_id BIGINT PRIMARY KEY,
+  revision BIGINT NOT NULL,
+  FOREIGN KEY (exhibition_id) REFERENCES exhibition(id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS curation_hint (
+  username VARCHAR(32) NOT NULL,
+  artifact_id BIGINT NOT NULL,
+  description VARCHAR(240) NOT NULL,
+  scene VARCHAR(60) NOT NULL,
+  mood VARCHAR(60) NOT NULL,
+  PRIMARY KEY (username,artifact_id),
+  FOREIGN KEY (username,artifact_id) REFERENCES collection_entry(username,artifact_id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS curation_request (
+  owner VARCHAR(32) NOT NULL,
+  request_id CHAR(36) CHARACTER SET ascii NOT NULL,
+  fingerprint BINARY(32) NOT NULL,
+  exhibition_id BIGINT,
+  revision BIGINT,
+  PRIMARY KEY (owner,request_id),
+  FOREIGN KEY (owner,exhibition_id) REFERENCES exhibition(owner,id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
 CREATE TABLE IF NOT EXISTS museum (
   owner VARCHAR(32) PRIMARY KEY,
   name VARCHAR(60) NOT NULL,

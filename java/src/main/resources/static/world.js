@@ -27,7 +27,7 @@ function message(text, error = false) {
   if (error) status.scrollIntoView({block: 'nearest'});
 }
 
-async function api(path, method = 'GET', data) {
+async function api(path, method = 'GET', data, signal) {
   const headers = {};
   if (method !== 'GET') headers['X-World-Client'] = 'java-mvp';
   let body = data;
@@ -35,7 +35,7 @@ async function api(path, method = 'GET', data) {
     headers['Content-Type'] = 'application/json';
     body = JSON.stringify(data);
   }
-  const response = await fetch(path, {method, headers, body, cache: 'no-store'});
+  const response = await fetch(path, {method, headers, body, signal, cache: 'no-store'});
   if (response.status === 401 && path === '/api/me') return null;
   const text = await response.text();
   const result = text ? JSON.parse(text) : null;
@@ -45,7 +45,9 @@ async function api(path, method = 'GET', data) {
       setUser(null);
       selectRoom('public');
     }
-    throw new Error(result?.message || `请求失败（${response.status}）`);
+    const error = new Error(result?.message || `请求失败（${response.status}）`);
+    error.status = response.status;
+    throw error;
   }
   return result;
 }
@@ -71,6 +73,8 @@ async function run(button, action) {
 }
 
 function setUser(current) {
+  closeCuration();
+  $('#open-curation').hidden = true;
   user = current;
   $('#study-link').hidden = true;
   $('#identity').textContent = user?.username || '';
@@ -95,7 +99,7 @@ function selectRoom(next) {
   $('#summary').textContent = summary;
   galleryMode(false);
   if (location.search || location.hash) history.replaceState(null, '', '/');
-  $('#new-exhibition').hidden = room !== 'exhibitions' || !user || user.admin;
+  $('#open-curation').hidden = $('#new-exhibition').hidden = room !== 'exhibitions' || !user || user.admin;
   $('#contribute').hidden = !!user?.admin || room === 'exhibitions' || room === 'museums';
   for (const button of document.querySelectorAll('nav button')) {
     if (button.dataset.room === room) button.setAttribute('aria-current', 'page');
@@ -147,7 +151,7 @@ function editor(item) {
     });
   };
   remove.onclick = () => {
-    if (!confirm(`移除《${item.title}》和我的备注？它也会从我的所有展览中移出。公共作品和其他人的收藏不受影响。`)) return;
+    if (!confirm(`移除《${item.title}》、我的备注和策展资料？它也会从我的所有展览中移出。公共作品和其他人的收藏不受影响。`)) return;
     run(remove, async () => {
       await api(path, 'DELETE');
       noteForm.closest('article').remove();
@@ -183,7 +187,7 @@ function artwork(item, collected) {
   card.querySelector('.frame').href = card.querySelector('.original').href = `/media/${item.id}/original`;
   card.querySelector('.download').href = `/media/${item.id}/download`;
   thumbnail(card, item);
-  if (room === 'mine') card.append(editor(item));
+  if (room === 'mine' && user && !user.admin) card.append(editor(item), curationEditor(item));
   else if (user && !user.admin) {
     const button = card.querySelector('.collect');
     button.hidden = false;
@@ -289,6 +293,7 @@ $('#session').onclick = event => {
   if (!user) return login.showModal();
   run(event.currentTarget, async () => {
     await api('/api/logout', 'POST');
+    curationSession?.postMessage('changed');
     setUser(null);
     await show('public');
   });
@@ -307,6 +312,7 @@ $('#login-form').onsubmit = event => {
   const credentials = Object.fromEntries(new FormData(event.currentTarget));
   run(event.submitter, async () => {
     const current = await api('/api/login', 'POST', credentials);
+    curationSession?.postMessage('changed');
     login.close();
     setUser(current);
     await show(user.admin ? 'admin' : 'public');

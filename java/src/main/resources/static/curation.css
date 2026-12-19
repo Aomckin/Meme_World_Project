@@ -1,0 +1,20 @@
+#open-curation { margin: 14px 0 0 8px; padding: 10px 20px; color: var(--green); border-color: var(--green); }
+.curation-info { border-top: 1px solid var(--line); padding: 12px 20px; font-size: .92rem; }
+.curation-info summary { cursor: pointer; color: var(--gold); font-weight: 600; }
+.curation-form { display: grid; gap: 12px; padding: 10px 0; }
+#curation-dialog { width: min(558px, 94vw); max-height: 92dvh; }
+#curation-form { gap: 12px; grid-template-columns: minmax(0,1fr); }
+#curation-form ul { margin: 0; padding-left: 1.4em; font-size: .93rem; }
+#curation-form code { color: var(--green); word-break: break-word; }
+#curation-form .grant-state { padding: 12px 14px; background: #e4ecdf; border-left: 3px solid var(--green); }
+#curation-form #curation-issued { padding: 12px; background: #f5e6cf; font-size: .92rem; }
+#curation-form #curation-token { min-width: 0; margin-top: 0; font: 14px/1.6 Consolas, monospace; }
+#curation-issued .row { margin-top: 6px; gap: 8px; }
+#curation-copy-result { color: var(--red); }
+#reload-exhibition { color: var(--red); }
+.exhibition-tools { flex-wrap: wrap; }
+@media (max-width:760px) {
+  #open-curation { margin-left: 4px; padding-inline: 12px; }
+  .intro:has(#open-curation:not([hidden])) .hall { top: 35%; pointer-events: none; }
+  #curation-form .row { gap: 8px; }
+}

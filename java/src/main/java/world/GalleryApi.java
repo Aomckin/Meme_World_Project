@@ -61,11 +61,6 @@ class GalleryApi {
         if (catalog.edit(user.getName(), id, note.note()) == 0) throw Problem.missing();
     }
 
-    @DeleteMapping("/api/collection/{id}")
-    void remove(Principal user, @PathVariable long id) {
-        if (catalog.remove(user.getName(), id) == 0) throw Problem.missing();
-    }
-
     @GetMapping("/media/{id}/{variant:original|thumbnail|download}")
     ResponseEntity<byte[]> media(@PathVariable long id, @PathVariable String variant) throws IOException {
         var media = catalog.media(id);

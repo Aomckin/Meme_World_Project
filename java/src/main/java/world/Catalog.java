@@ -17,7 +17,8 @@ class Artifact {
 @Mapper
 interface Catalog extends BaseMapper<Artifact> {
     record Card(long id, String title, String contributor, int width, int height, boolean thumbnailReady) {}
-    record Entry(long id, String title, String contributor, int width, int height, boolean thumbnailReady, String note) {}
+    record Entry(long id, String title, String contributor, int width, int height, boolean thumbnailReady, String note,
+                 String description, String scene, String mood) {}
     record Media(String original, String mime, String thumbnail) {}
     record Listing(long id, String title, boolean active) {}
 
@@ -28,8 +29,9 @@ interface Catalog extends BaseMapper<Artifact> {
     @Select("SELECT " + COLUMNS + FROM + "WHERE a.active ORDER BY a.id DESC")
     List<Card> holdings();
 
-    @Select("SELECT " + COLUMNS + ", c.note" + FROM + "JOIN collection_entry c ON c.artifact_id=a.id " +
-            "WHERE a.active AND c.username=#{user} ORDER BY a.id DESC")
+    @Select("SELECT " + COLUMNS + ", c.note, COALESCE(h.description,''), COALESCE(h.scene,''), COALESCE(h.mood,'')" + FROM +
+            "JOIN collection_entry c ON c.artifact_id=a.id LEFT JOIN curation_hint h " +
+            "ON h.username=c.username AND h.artifact_id=c.artifact_id WHERE a.active AND c.username=#{user} ORDER BY a.id DESC")
     List<Entry> collection(String user);
 
     @Select("SELECT s.object_key, s.mime, j.output_key" + FROM + "WHERE a.id=#{id} AND a.active")

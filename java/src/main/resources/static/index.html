@@ -10,6 +10,8 @@
   <link rel="stylesheet" href="/exhibitions.css">
   <script defer src="/museums.js"></script>
   <link rel="stylesheet" href="/museums.css">
+  <script defer src="/curation.js"></script>
+  <link rel="stylesheet" href="/curation.css">
 </head>
 <body>
   <header>
@@ -33,6 +35,7 @@
         <p id="summary">每件原作只入藏一次，每个人都能留下自己的注解。</p>
         <button class="primary" id="contribute" disabled>＋　贡献作品</button>
         <button class="primary" id="new-exhibition" hidden>新建展览</button>
+        <button id="open-curation" aria-haspopup="dialog" aria-controls="curation-dialog" hidden>朝汐策展</button>
         <a id="study-link" href="/walk.html?study" hidden>私人试展　·　200 件 →</a>
       </div>
       <svg class="hall" viewBox="0 0 480 230" aria-hidden="true">
@@ -69,6 +72,7 @@
       <div class="row exhibition-tools">
         <button class="text" id="back-exhibitions">←　全部展览</button>
         <button class="text" id="refresh-exhibition">↻　刷新展览</button>
+        <button class="text" id="reload-exhibition" hidden>↻　重新加载最新预览</button>
       </div>
       <div id="exhibition-page"></div>
     </section>
@@ -101,6 +105,33 @@
       <label class="consent"><input name="consent" type="checkbox" required>我有权分享这张图片，并同意公开入藏。</label>
       <p role="alert"></p>
       <button class="primary" disabled>确认公开入藏</button>
+    </form>
+  </dialog>
+
+  <dialog id="curation-dialog" aria-labelledby="curation-title">
+    <form id="curation-form" method="dialog" autocomplete="off">
+      <div class="row"><h2 id="curation-title">朝汐策展</h2><button type="button" class="close" aria-label="关闭" autofocus>×</button></div>
+      <div class="row grant-state">
+        <p id="curation-status" role="status"></p>
+        <button type="button" id="curation-revoke" class="text danger" hidden>撤销授权</button>
+      </div>
+      <p>授权后，本机朝汐会将以下内容发送给所配置的模型：</p>
+      <ul>
+        <li>我所有在架收藏的标题、尺寸和单独填写的策展资料（描述、场景、情绪）。</li>
+        <li>我所有私密展览的文字和展项，包括序言、铭牌、画框和顺序。</li>
+      </ul>
+      <p><strong>不发送私人备注和图像字节，不含私人试展。</strong>朝汐不能发布展览。</p>
+      <small>默认只读，有效期 60 分钟。关闭面板或退出登录不会撤销授权。撤销、到期、重新签发或服务重启后，原令牌失效。</small>
+      <label class="consent"><input type="checkbox" id="curation-writable">另允许新建和局部修改我的私人草稿</label>
+      <label class="consent"><input type="checkbox" id="curation-confirm" required>我已了解发送范围，同意以上授权。</label>
+      <button type="submit" id="curation-issue" class="primary" disabled>签发令牌</button>
+      <p role="alert"></p>
+      <div id="curation-issued" hidden>
+        <label for="curation-token">令牌仅显示这一次，关闭后无法再查看。</label>
+        <div class="row"><input id="curation-token" readonly autocomplete="off" spellcheck="false" aria-label="本次签发的令牌"><button type="button" id="curation-copy">复制令牌</button></div>
+        <p id="curation-copy-result" role="status"></p>
+      </div>
+      <small>在本机朝汐进程设置 <code>ZHAOXI_TOOL_MEME_WORLD_ENABLED=true</code>，用环境变量 <code>ZHAOXI_TOOL_MEME_WORLD_TOKEN</code> 传入令牌后启动。写入还需开启 <code>ZHAOXI_TOOL_MEME_WORLD_WRITE_ENABLED=true</code>。请勿发到聊天或放入网址。</small>
     </form>
   </dialog>
 
@@ -218,6 +249,18 @@
       <label>私人备注<textarea name="note" rows="3" maxlength="500" placeholder="仅自己可见，最多 500 字"></textarea></label>
       <div class="row"><button type="submit">保存备注</button><button type="button" class="remove text danger">移除收藏</button></div>
     </form>
+  </template>
+  <template id="curation-editor">
+    <details class="curation-info">
+      <summary>策展资料</summary>
+      <form class="curation-form" autocomplete="off">
+        <small>朝汐可以按标题选图，也可根据你补充的文字理解主题，不会自动识图。授权后这些资料会发给模型，私人备注不会。</small>
+        <label>描述<textarea name="description" rows="3" maxlength="240" placeholder="画面和梗的含义，最多 240 字"></textarea></label>
+        <label>场景<input name="scene" maxlength="60" placeholder="例如：期末复习，最多 60 字"></label>
+        <label>情绪<input name="mood" maxlength="60" placeholder="例如：如释重负，最多 60 字"></label>
+        <div class="row"><button type="submit" class="save-curation">保存策展资料</button><small>可留空</small></div>
+      </form>
+    </details>
   </template>
   <template id="management">
     <article class="row record"><small class="number"></small><h3></h3><span></span><button></button></article>

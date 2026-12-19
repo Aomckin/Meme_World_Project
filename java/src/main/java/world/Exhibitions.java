@@ -16,12 +16,15 @@ import org.springframework.web.bind.annotation.*;
 @RequestMapping("/api/exhibitions")
 class Exhibitions {
     record Summary(long id, String owner, String title, String intro, boolean published, int count, Long coverId) {}
-    record Wall(long id, String owner, String title, String intro, boolean published, List<Piece> items) {}
+    record Wall(long id, String owner, String title, String intro, boolean published, List<Piece> items, long version) {}
     record Piece(long artifactId, String title, String contributor, boolean thumbnailReady, String caption, String frame,
                  int width, int height) {}
-    record Draft(String title, String intro, List<Placement> items) {}
+    record Draft(String title, String intro, List<Placement> items, Long expectedVersion) {}
     record Placement(long artifactId, String caption, String frame) {}
-    record Saved(long id) {}
+    record Saved(long id, long version) {}
+    record Expected(Long expectedVersion) {}
+    record Change(int position, Long artifactId, String caption, String frame) {}
+    record Patch(java.util.UUID requestId, Long expectedVersion, String title, String intro, List<Change> changes) {}
 
     private static final Set<String> FRAMES = Set.of("walnut", "ivory", "black");
     private final JdbcTemplate db;
@@ -57,8 +60,8 @@ class Exhibitions {
         // Read the visibility flag, placards and current artifact status in one snapshot.
         return db.query("""
             SELECT e.owner,e.title,e.intro,e.published,a.id,a.title,a.contributor,
-                   j.output_key IS NOT NULL,x.caption,x.frame,s.width,s.height
-            FROM exhibition e
+                   j.output_key IS NOT NULL,x.caption,x.frame,s.width,s.height,COALESCE(v.revision,1)
+            FROM exhibition e LEFT JOIN exhibition_revision v ON v.exhibition_id=e.id
             LEFT JOIN (exhibit x JOIN artifact a ON a.id=x.artifact_id AND a.active) ON x.exhibition_id=e.id
             LEFT JOIN asset s ON s.sha256=a.sha256
             LEFT JOIN media_job j ON j.source_key=s.object_key AND j.kind='THUMB' AND j.state='SUCCEEDED'
@@ -66,7 +69,7 @@ class Exhibitions {
             """, r -> {
                 if (!r.next()) throw missingShow();
                 List<Piece> pieces = new ArrayList<>();
-                Wall wall = new Wall(id, r.getString(1), r.getString(2), r.getString(3), r.getBoolean(4), pieces);
+                Wall wall = new Wall(id, r.getString(1), r.getString(2), r.getString(3), r.getBoolean(4), pieces, r.getLong(13));
                 do {
                     if (r.getObject(5) != null) pieces.add(new Piece(r.getLong(5), r.getString(6), r.getString(7),
                         r.getBoolean(8), r.getString(9), r.getString(10), r.getInt(11), r.getInt(12)));
@@ -90,7 +93,7 @@ class Exhibitions {
         }, key);
         long id = key.getKey().longValue();
         place(id, owner, input.items());
-        return new Saved(id);
+        return new Saved(id, 1);
     }
 
     @PutMapping("/{id}")
@@ -98,14 +101,54 @@ class Exhibitions {
     Saved revise(Principal user, @PathVariable long id, @RequestBody Draft input) {
         String owner = user.getName();
         if (lockOwned(id, owner)) throw new Problem(409, "请先撤回展览，修改后再预览并公开。");
+        checkVersion(id, input.expectedVersion());
+        return replace(id, owner, input);
+    }
+
+    private Saved replace(long id, String owner, Draft input) {
         validate(owner, input);
         db.update("UPDATE exhibition SET title=?,intro=? WHERE id=?", input.title().strip(), input.intro().strip(), id);
         db.update("DELETE FROM exhibit WHERE exhibition_id=?", id);
         place(id, owner, input.items());
-        return new Saved(id);
+        bump(db, id);
+        return new Saved(id, input.expectedVersion()+1);
     }
 
-    private void validate(String owner, Draft input) {
+    // Agent positions always refer to a complete private wall. Never silently compress a gap.
+    Wall privateWall(Principal user, long id) {
+        if (lockOwned(id, user.getName())) throw missingShow();
+        var wall = wall(user, id);
+        if (wall.items().isEmpty() || wall.items().size() != db.queryForObject(
+                "SELECT COUNT(*) FROM exhibit WHERE exhibition_id=?", Integer.class, id)) {
+            throw new Problem(409, "INCOMPLETE_DRAFT", "草稿为空或含不可用展项，请先在网页核对布展。");
+        }
+        return wall;
+    }
+
+    Saved patch(Principal user, long id, Patch patch) {
+        Wall current = privateWall(user, id);
+        checkVersion(id, patch.expectedVersion());
+        if (patch.changes()==null || patch.changes().size()>30 ||
+            (patch.changes().isEmpty() && patch.title()==null && patch.intro()==null)) {
+            throw new Problem(422, "请指定要更改的展项、标题或序言。");
+        }
+        var items = new ArrayList<Placement>();
+        for (var item : current.items()) items.add(new Placement(item.artifactId(), item.caption(), item.frame()));
+        var positions = new java.util.HashSet<Integer>();
+        for (var change : patch.changes()) {
+            if (change==null || change.position()<1 || change.position()>items.size() || !positions.add(change.position())
+                || (change.artifactId()==null && change.frame()==null && change.caption()==null)) {
+                throw new Problem(422, "展项序号从 1 开始，不得重复，每项至少修改一个字段。");
+            }
+            var old = items.get(change.position()-1);
+            items.set(change.position()-1, new Placement(change.artifactId()==null ? old.artifactId() : change.artifactId(),
+                change.caption()==null ? old.caption() : change.caption(), change.frame()==null ? old.frame() : change.frame()));
+        }
+        return replace(id, user.getName(), new Draft(patch.title()==null ? current.title() : patch.title(),
+            patch.intro()==null ? current.intro() : patch.intro(), items, current.version()));
+    }
+
+    void validate(String owner, Draft input) {
         if (input.title() == null || input.title().isBlank() || input.title().strip().length() > 80 ||
                 input.intro() == null || input.intro().length() > 500) {
             throw new Problem(422, "展名限 1–80 字，序言限 500 字。");
@@ -113,7 +156,7 @@ class Exhibitions {
         var items = input.items();
         if (items == null || items.isEmpty() || items.size() > 30) throw new Problem(422, "请选择 1–30 件收藏。");
         for (var item : items) {
-            if (item == null || item.frame() == null || !FRAMES.contains(item.frame()) ||
+            if (item == null || item.artifactId() < 1 || item.frame() == null || !FRAMES.contains(item.frame()) ||
                     item.caption() == null || item.caption().length() > 200) {
                 throw new Problem(422, "请检查画框选择及铭牌内容（最多 200 字）。");
             }
@@ -124,7 +167,8 @@ class Exhibitions {
             SELECT c.artifact_id FROM collection_entry c JOIN artifact a ON a.id=c.artifact_id
             WHERE c.username=:owner AND c.artifact_id IN (:ids) AND a.active ORDER BY c.artifact_id FOR SHARE
             """, Map.of("owner", owner, "ids", ids), Long.class);
-        if (available.size() != ids.size()) throw new Problem(409, "只能布置自己收藏中仍在架的作品，请刷新收藏。");
+        if (available.size() != ids.size()) throw new Problem(409, "ARTIFACT_UNAVAILABLE",
+            "只能布置自己收藏中仍在架的作品，请刷新收藏。", ids.stream().filter(id -> !available.contains(id)).toList());
     }
 
     private void place(long id, String owner, List<Placement> items) {
@@ -141,10 +185,23 @@ class Exhibitions {
         return state.getFirst();
     }
 
+    // Serialize all edits on the parent row, including cascade removals of a collection entry.
+    private void checkVersion(long id, Long expected) {
+        long version = db.queryForObject("SELECT COALESCE((SELECT revision FROM exhibition_revision WHERE exhibition_id=?),1)",
+            Long.class, id);
+        if (expected==null || expected!=version) throw new Problem(409, "VERSION_CONFLICT",
+            "展览已变化或缺少版本号，请重新读取最新预览，核对后再操作。");
+    }
+
+    static void bump(JdbcTemplate db, long id) {
+        db.update("INSERT INTO exhibition_revision(exhibition_id,revision) VALUES(?,2) ON DUPLICATE KEY UPDATE revision=revision+1", id);
+    }
+
     @PostMapping("/{id}/publish")
     @Transactional
-    void publish(Principal user, @PathVariable long id) {
+    void publish(Principal user, @PathVariable long id, @RequestBody(required=false) Expected expected) {
         if (lockOwned(id, user.getName())) return;
+        checkVersion(id, expected==null ? null : expected.expectedVersion());
         // Never publish just the visible subset of a draft. Lock through the visibility change.
         var status = db.queryForList("""
             SELECT a.active FROM exhibit x JOIN artifact a ON a.id=x.artifact_id
@@ -152,11 +209,15 @@ class Exhibitions {
             """, Boolean.class, id);
         if (status.isEmpty() || status.contains(false)) throw new Problem(409, "有展项已下架或展墙为空，请重新布展。");
         db.update("UPDATE exhibition SET published=TRUE WHERE id=?", id);
+        bump(db, id);
     }
 
     @PostMapping("/{id}/withdraw")
     @Transactional
-    void withdraw(Principal user, @PathVariable long id) {
-        if (lockOwned(id, user.getName())) db.update("UPDATE exhibition SET published=FALSE WHERE id=?", id);
+    void withdraw(Principal user, @PathVariable long id, @RequestBody(required=false) Expected expected) {
+        if (!lockOwned(id, user.getName())) return;
+        checkVersion(id, expected==null ? null : expected.expectedVersion());
+        db.update("UPDATE exhibition SET published=FALSE WHERE id=?", id);
+        bump(db, id);
     }
 }

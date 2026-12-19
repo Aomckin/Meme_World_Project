@@ -7,6 +7,7 @@ function galleryMode(detail) {
   $('.intro').hidden = $('.bar').hidden = works.hidden = detail;
   $('#exhibition-space').hidden = !detail;
   stage.replaceChildren();
+  $('#reload-exhibition').hidden = true;
   $('#back-exhibitions').textContent = '←　全部展览';
   $('#back-exhibitions').onclick = e => run(e.currentTarget, () => show('exhibitions'));
 }
@@ -42,6 +43,16 @@ function exhibitionList(entries) {
     const button = card.querySelector('.visit-exhibition');
     button.textContent = show.published ? '进入展厅　→' : '预览与编辑　→';
     button.onclick = () => run(button, () => visit(show.id));
+    if (!show.published && show.count) {
+      const links = document.createElement('div');
+      links.className = 'links';
+      const preview = document.createElement('a');
+      preview.className = 'draft-preview';
+      preview.href = `/walk.html?exhibition=${show.id}`;
+      preview.textContent = '三维预览';
+      button.replaceWith(links);
+      links.append(button, preview);
+    }
     works.append(card);
   }
 }
@@ -117,12 +128,29 @@ async function studio(draft) {
       const data = {title: form.elements.title.value, intro: form.elements.intro.value,
         items: Array.from(lineup.children, row => ({artifactId: Number(row.dataset.id),
           frame: row.querySelector('select').value, caption: row.querySelector('textarea').value}))};
-      const saved = draft ? await api(`/api/exhibitions/${draft.id}`, 'PUT', data) : await api('/api/exhibitions', 'POST', data);
+      const saved = draft ? await changeExhibition(draft, 'PUT', '', data) : await api('/api/exhibitions', 'POST', data);
       await visit(saved.id);
     });
   };
   window.scrollTo(0, 0);
   form.elements.title.focus();
+}
+
+// Publication must refer to the version the owner saw, even when the Agent is still editing.
+async function changeExhibition(show, method, suffix, data = {}) {
+  try {
+    return await api(`/api/exhibitions/${show.id}${suffix}`, method, {...data, expectedVersion: show.version});
+  } catch (error) {
+    if (error.status === 409) {
+      const reload = $('#reload-exhibition');
+      reload.hidden = false;
+      reload.onclick = () => {
+        if (method === 'PUT' && !confirm('重新加载会放弃这次未保存的编辑，继续吗？')) return;
+        run(reload, () => visit(show.id));
+      };
+    }
+    throw error;
+  }
 }
 
 async function visit(id) {
@@ -160,7 +188,7 @@ async function visit(id) {
     const button = $(`#${action}-exhibition`);
     button.onclick = () => {
       if (!confirm(show.published ? '撤回展览？收藏与公共作品仍然保留。' : '公开展览？所有人都能看到展名、序言、作品和铭牌，私人备注不会公开。')) return;
-      run(button, async () => { await api(`${path}/${action}`, 'POST'); await visit(id); });
+      run(button, async () => { await changeExhibition(show, 'POST', `/${action}`); await visit(id); });
     };
   }
   if (!show.items.length) $('#wall').textContent = '目前没有可展示的作品。';

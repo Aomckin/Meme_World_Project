@@ -1,5 +1,13 @@
 #requires -Version 7.0
-param([switch]$Browser, [switch]$Study)
+param([switch]$Browser, [switch]$Study, [switch]$Curation, [string]$LiveZhaoXi)
+if (($Curation -or $LiveZhaoXi) -and ($Browser -or $Study)) { throw 'Curation requires a separate empty test lab.' }
+if ($LiveZhaoXi) {
+    $Curation = $true
+    $LiveZhaoXi = (Resolve-Path -LiteralPath $LiveZhaoXi -ErrorAction Stop).Path
+    if (!(Test-Path -LiteralPath (Join-Path $LiveZhaoXi 'tools/meme_world_tool/live_acceptance.py') -PathType Leaf)) {
+        throw 'Pass the trusted ZhaoXi checkout containing the opt-in lab.'
+    }
+}
 $ErrorActionPreference = 'Stop'
 $port = 18012
 $proc = $null
@@ -20,7 +28,7 @@ try {
     Write-Host 'JUnit resets only world_java_test on 127.0.0.1:13317. Do not run in parallel.'
     & .\mvnw.cmd -ntp -B '-Dworld.jar.name=world-verify' package
     if ($LASTEXITCODE) { throw 'Java regression failed.' }
-    if ($Browser -or $Study) {
+    if ($Browser -or $Study -or $Curation) {
         if ($Study) {
             $env:WORLD_STUDY_TICKET = [Convert]::ToHexString([Security.Cryptography.RandomNumberGenerator]::GetBytes(32)).ToLowerInvariant()
         }
@@ -43,8 +51,13 @@ try {
         } while (!$ready -and [datetime]::UtcNow -lt $deadline)
         if (!$ready) { throw 'Browser tests require an empty lab.' }
         $tests = if ($Study -and $Browser) { 'PrivateWalkTest,BrowserAcceptanceTest' } elseif ($Study) { 'PrivateWalkTest' } else { 'BrowserAcceptanceTest' }
-        & .\mvnw.cmd -ntp -B -f labs/browser/pom.xml "-Dtest=$tests" test
-        if ($LASTEXITCODE) { throw 'Edge regression failed.' }
+        if ($Curation) { $tests = 'CurationBrowserTest' }
+        $previousLab = $env:WORLD_LAB_ZHAOXI
+        try {
+            $env:WORLD_LAB_ZHAOXI = $LiveZhaoXi
+            & .\mvnw.cmd -ntp -B -f labs/browser/pom.xml "-Dtest=$tests" test
+            if ($LASTEXITCODE) { throw 'Edge regression failed.' }
+        } finally { $env:WORLD_LAB_ZHAOXI = $previousLab }
     }
 } finally {
     if ($Study) { $env:WORLD_STUDY_TICKET = $null }

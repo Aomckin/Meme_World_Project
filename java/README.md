@@ -39,11 +39,15 @@ pwsh -NoProfile -File java/run.ps1 -Check
 pwsh -NoProfile -File java/verify.ps1
 # Java Playwright 使用已安装的 Edge，含 20 次并发 HTTP 和合成图漫游
 pwsh -NoProfile -File java/verify.ps1 -Browser
+# 另起空实验库，5 张自制图：浏览器授权、HTTP 草稿操作、冲突保留、3D 与撤权，不调模型
+pwsh -NoProfile -File java/verify.ps1 -Curation
+# 可选：配对受信的朝汐仓库，调用其已配置的真实模型，产生模型费用；与其余浏览器模式分开跑
+pwsh -NoProfile -File java/verify.ps1 -LiveZhaoXi '..\..\朝汐ZhaoXi'
 # 仅限已获授权且已有快照的本机：同时检查 200 件试展，不会重新取样
 pwsh -NoProfile -File java/verify.ps1 -Browser -Study
 ```
 
-[verify.ps1](verify.ps1) 不应并行执行。**馆藏与展览集成测试在每个用例前后清空 `world_java_test` 的八张实验表**，先断言库名、端口和测试身份；不清空 `world_java_demo`。Edge 模式占用 `18012`，仅向测试库贡献合成图，媒体写到独立的 `.runtime/browser-*`。[常规浏览器回归](labs/browser/src/test/java/world/BrowserAcceptanceTest.java)把自制图片的截图放在 `java/labs/browser/target/`；[私展回归](labs/browser/src/test/java/world/PrivateWalkTest.java)仅用已有快照，不截图。回归使用临时真实 Redis 进程，测后关闭。Playwright、SQLite JDBC、测试 Redis 不打入应用包。
+[verify.ps1](verify.ps1) 不应并行执行。**馆藏与展览集成测试在每个用例前后清空 `world_java_test` 的十一张实验表**，先断言库名、端口和测试身份；不清空 `world_java_demo`。Edge 模式占用 `18012`，仅向测试库贡献合成图，媒体写到独立的 `.runtime/browser-*`。[常规浏览器回归](labs/browser/src/test/java/world/BrowserAcceptanceTest.java)把自制图片的截图放在 `java/labs/browser/target/`；[私展回归](labs/browser/src/test/java/world/PrivateWalkTest.java)仅用已有快照，不截图。回归使用临时真实 Redis 进程，测后关闭。Playwright、SQLite JDBC、测试 Redis 不打入应用包。
 
 ## 一张图的生命周期
 
@@ -64,7 +68,7 @@ pwsh -NoProfile -File java/verify.ps1 -Browser -Study
 
 ## 最小 API
 
-[会话](src/main/java/world/Accounts.java) 使用 Spring Security 会话 Cookie，SameSite=Strict，所有写请求带 `X-World-Client: java-mvp`，不开放跨域。仅供本机，不能把公开测试密码当生产鉴权。
+[浏览器会话](src/main/java/world/Accounts.java) 使用 Spring Security 会话 Cookie，SameSite=Strict，网页写请求带 `X-World-Client: java-mvp`，不开放跨域。仅供本机，不能把公开测试密码当生产鉴权。独立的 [Agent 接口](src/main/java/world/AgentCuration.java) 只接受短期 Bearer 授权，不读取浏览器会话。见[朝汐接入与并发语义](../docs/CURATION.md)。
 
 | 路径 | 说明 |
 | --- | --- |
@@ -73,8 +77,10 @@ pwsh -NoProfile -File java/verify.ps1 -Browser -Study
 | `GET /api/holdings`、`GET /api/collection` | 公共目录、本人收藏；自动隐藏下架作品，公共响应不带笔记。 |
 | `POST / PUT / DELETE /api/collection/{id}` | 收藏、保存 `{"note":"…"}`、移除；这里的 `id` 是作品号。 |
 | `GET /api/exhibitions`、`GET /api/exhibitions/{id}` | 公开展与本人的私密展；直达 `/?exhibition={id}`。非本人访问未公开展返回 404。 |
-| `POST /api/exhibitions`、`PUT /api/exhibitions/{id}` | JSON `title,intro,items`；每项传 `artifactId,caption,frame`，按数组顺序陈列。新展一律私密。 |
-| `POST /api/exhibitions/{id}/{publish,withdraw}` | 仅本人可操作，公开前复核全部展项。 |
+| `POST /api/exhibitions`、`PUT /api/exhibitions/{id}` | JSON `title,intro,items`；每项传 `artifactId,caption,frame`，按数组顺序陈列。新展一律私密，返回 `id,version`；修改另传 `expectedVersion`。 |
+| `POST /api/exhibitions/{id}/{publish,withdraw}` | 仅本人，传 `{"expectedVersion":当前版本号}`，公开前复核全部展项；版本冲突 409。 |
+| `PUT /api/collection/{id}/curation` | 本人的策展资料 `description,scene,mood`（上限分别为 240、60、60 字），全空清除。 |
+| `GET / POST / DELETE /api/curation/grant` | 本人查看、签发、撤销；签发传 `{"writable":false}` 或显式允许写入，只有签发时返回令牌。 |
 | `GET /api/museums`、`GET /api/museums/{owner}` | 目录限开放馆；馆主可预览未开放馆，仍只列公开展览，封面跳过下架作品。 |
 | `PUT /api/museums/me` | 仅普通账号；馆名 `name` 1–60 字、简介 `intro` 最多 600 字。只有布尔值 `published: true` 开馆。 |
 | `POST /study/unlock`、`GET /study/status` | 一次性授予会话试展访问；状态仅表示当前会话能否看展。 |
