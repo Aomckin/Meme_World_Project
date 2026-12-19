@@ -1,6 +1,29 @@
-# Java 主题展览 · 2026-12-19
+# Java 主线与首周后端实测 · 2026-12-19
 
-代码 `2a0b23b` · [桌面展墙](java/acceptance/exhibition.png) · [375 px 展墙](java/acceptance/exhibition-mobile.png) · [运行与复现](java/README.md)。同一产品的后端开发分支，未切换原型入口，未合并至主线，未拿实验结果冒充线上验收。
+`main` 合入 `be09f2e` → 并发、限流及观测 `5cdf769` → 事务与独立实验 `0928ec1`。[启动与回归](java/README.md) · [专题复现与白板图](java/labs/README.md) · [任务书](JAVA_MVP_TASK.md)。唯一开发目录 `Meme World Project`；原 Java 实验库、媒体和忽略目录已在迁移前后核对文件指纹，原 Python 环境保留。没有导入正式用户或迁移业务数据。
+
+**本机结果**：Windows x64、JDK 21、Maven 3.9.11、Spring Boot 3.5.5、MySQL 8.0.44 InnoDB、临时 Redis。主项目 JUnit **20 通过**（馆藏等 14、缓存 2、额度与锁 3、HTTP/SQL 1）；独立存储 **3 通过**、消息及线程 **6 通过**。各组 0 失败、0 错误、0 跳过。下文历史结果不再累加。测试注入的异常日志及 Mockito 代理警告不代表线上故障。
+
+- 默认方式在 8012 冷启动并探测公共目录后退出；Edge 159 桌面和 375 px 窄屏通过，包含备注隔离、下架与恢复、已有展览。独立 HTTP 同图回归：两账号 20 次贡献，1 新建、19 复用、各自 1 条收藏。未新增展馆功能。
+- [缓存](java/src/test/java/world/PreviewCacheTest.java)：同 JVM 两个重叠请求回源一次，失败后可重读；验证缓存 TTL 抖动、大图不缓存、掉线读文件。另有热缓存下架 404。授权未由 Redis 接管。
+- [限流和租约](java/src/test/java/world/QuotaAndLockTest.java)：两个独立客户端 24 抢 6；过期重开、账号独立，共享 Redis 停机拒绝 503。两个 Redisson 客户端下 A 固定租约到期、B 接管、A 解锁报错且 B 仍持有。业务正确性仍靠数据库。[真实 HTTP](java/src/test/java/world/BackendLabTest.java) 另开一个实例：A 的 24 次贡献得到 6 次 200、18 次 429 并附 `Retry-After`，只新增 6 条尝试；A 再试被拒，B 可用，最终 7 条尝试、1 件作品、2 条收藏。
+- [InnoDB 双连接](java/src/test/java/world/GalleryTest.java)：A 改任务未提交时，B 在 READ COMMITTED 普通读仍见 `PENDING`、加锁跳过返回空；A 提交后，B 同一事务两种读均见 `RUNNING`。[执行计划原文](java/acceptance/expiry-plans.txt)：回收条件命中复合索引范围 8 行；忽略该索引全扫 519 行，过滤后 8 行再排序。不是 65 倍提速。
+- [S3 兼容](java/labs/storage/src/test/java/world/lab/ObjectStorageTest.java)：临时 S3Proxy 4.3.0 + AWS SDK v2，回环 HTTP 实测重复删除、5 MiB + 8 KiB 两片逆序上传后有序合并、逐字节比对及取消清理。未部署 MinIO。
+- [RocketMQ 5.5.1](java/labs/messaging/src/test/java/world/lab/RocketDeliveryTest.java)：独立单节点，`SEND_OK` → 发布模拟结果后故意返回失败 → `reconsumeTimes=1`，最终 1 份结果，连续两轮通过。初验出现无路由和重投超时，补齐内嵌启动的协议版本、主题注册、重试主题与路由就绪检查后通过。仅测试 JVM 内去重，不验证崩溃后恰好一次。另 5 项[线程池实验](java/labs/messaging/src/test/java/world/lab/ThumbnailDispatchTest.java)覆盖拒绝、失败分类与重复发布。主服务仍用 MySQL，不将测试依赖打进启动包。
+
+**热缩略图采样**（[600 条原始样本](java/acceptance/preview-samples.csv)）：回环 HTTP/1.1、单 JVM、8 客户端线程、299 字节同一缩略图、Redis 已预热，先发 40 次再测 3×200。每次检查状态码与字节。数据不含客户端任务等待，吞吐按每轮墙钟时间折算。
+
+| 轮次 | 错误 | P50 | P95 | 本机请求/秒 |
+| --- | ---: | ---: | ---: | ---: |
+| 1 | 0 | 2.778 ms | 5.270 ms | 2502.2 |
+| 2 | 0 | 2.771 ms | 4.738 ms | 2653.7 |
+| 3 | 0 | 2.796 ms | 5.189 ms | 2650.0 |
+
+没有冷缓存对照，不能推断 Redis 加速比例、上传吞吐、真实用户量或线上 SLO。没有部署 Docker、Nginx 或开展生产 JVM 调优。简历引用范围、本人实操和口述仍待确认。
+
+# Java 主题展览 · 2026-12-19（历史快照）
+
+代码 `2a0b23b` · [桌面展墙](java/acceptance/exhibition.png) · [375 px 展墙](java/acceptance/exhibition-mobile.png) · [运行与复现](java/README.md)。该阶段在临时分支验收，现已合入主线，原型入口保留。
 
 - [全套验证](java/verify.ps1) 在独立 `world_java_test` 运行，JUnit 共 **14 项通过**，0 失败、0 错误、0 跳过，包含下文 11 项。新增三项验证私密展所有权、跨账号写入拒绝、非收藏拒绝、非法画框和重复作品、排序与编辑回滚、发布时复核全部展项、封面过滤、删除收藏只移除本人展项、再次收藏不复活展项。
 - [Edge 三账号与匿名窗口](java/accept_browser.py) 实测：横竖合成图各一，调整顺序、选择画框、填写序言及独立铭牌、预览后编辑、发布。访客从展墙收藏；匿名直达链接可看公开展。下架首件后封面换成第二件，恢复后按原序显示；撤展后重访和刷新旧链接均不可见，访客收藏与备注不变。复测 20 并发同图仍为 1 新建、19 复用。

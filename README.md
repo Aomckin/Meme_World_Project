@@ -1,10 +1,13 @@
 # 迷因世界计划 · Meme World Project
 
-**这里是迷因世界 Java 后端的临时开发工作树 `interview/java-mvp`。** [产品路线图](ROADMAP.md)只规划一个 World；目前可从自己的收藏布置[二维主题展](java/acceptance/exhibition.png)，私密预览后再公开，访客可观展收藏。尚未接管 Python 原型的三维展馆与词典。 双击 [Start Java World.cmd](<Start Java World.cmd>)，打开 `http://127.0.0.1:8012`。仅限本机测试，登录框列出演示账号。请使用合成图，不要上传私人图片。见 [Java 运行与架构](java/README.md) · [开工任务书](JAVA_MVP_TASK.md) · [验收记录](ACCEPTANCE.md)。
+**只有一个项目根目录 `Meme World Project`，在 `main` 继续开发。** Java 后端在 [java](java/README.md)，Python 原型保留词典、WebGL 与原有数据入口；两者不共享数据库、媒体或登录状态。此次合并代码和移动 Java 实验目录没有替换旧库，也不会自动发布本机私藏。
+
+- **Java**：双击 [Start Java World.cmd](<Start Java World.cmd>)，打开 `http://127.0.0.1:8012`。登录框列出测试账号。只用自制测试图，不要上传私人图片。支持公共入藏、独立收藏和已有的[二维展览](java/acceptance/exhibition.png)。
+- **首周优先完成后端验证与简历准备，暂停扩展展馆。** [首周任务](JAVA_MVP_TASK.md) · [运行与架构](java/README.md) · [验收记录](ACCEPTANCE.md) · [长期路线](ROADMAP.md)。
 
 ---
 
-以下是从产品基线继承的 **Python 版**说明，数据、依赖和启动入口均不与 Java 版共用。原有样本只在原产品工作区，不在这个新工作树。
+以下是 **Python 原型**说明。原有浏览器私藏、样本、3D 与词典仍使用原来的入口。
 
 **v0.0.3 · Windows 本机 3D 展馆初版**。收藏作品、布置有独立铭牌的展览，走进其他账号开放的展馆。默认以天光馆、自由行走和原位近看作为 3D 观展入口，保留绿绸馆与旧三版。World 的账号、数据库、媒体和会话都与 Meme Vault 独立。
 

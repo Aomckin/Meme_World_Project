@@ -23,9 +23,9 @@ Vault 根目录 [LICENSE](<../Meme Vault/LICENSE>) 声明 MIT。本轮借鉴技�
 - 经授权只读核验 Vault 正式库必要表结构和计数，不读取真实标题、图片、标签、描述。测试构造虚构双仓和自制缩略图，正式图像呈现未验收。
 - 复用来源：Meme Vault `1b33a1d11d5bd86e8779cb4d368a08ffa4603da9`（[MIT 许可](VAULT-LICENSE.txt)）。从 `app/utils/download_names.py` 选取单张下载命名函数用于 World 原图下载；`frontend/src/pagination.ts` 页码窗口算法改写为 Python 服务端渲染；对照 `app/storage/vault_storage.py` 分仓路径规则独立实现只读适配，不实例化会自动建目录的 Vault 存储类。
 
-## 2026-12-19 · Java 独立工程切片（仅 interview/java-mvp）
+## 2026-12-19 · Java 后端已回到主线
 
-[独立启动与状态图](java/README.md) · [验收](ACCEPTANCE.md)。该分支将公共贡献、收藏、媒体读取和管理下架独立实现在 Spring Boot 与 MySQL，测试了 Redis 缩略图缓存、异步任务及跨 JVM 补偿。没有迁移 Python/SQLite 数据。下文 SQLite 规则只适用于产品原型；Java 新库不需要给历史相同原件保留多个编号。与原型相比，新增文件暂存期与持久化任务恢复；代价是重复贡献也可能短暂写入副本，缩略图稍后才能看到。未接入对象存储或外部消息队列。
+[启动与状态图](java/README.md) · [验收](ACCEPTANCE.md)。`be09f2e` 将 Java 模块合入原项目，保留 Python/SQLite 原型，不迁移正式数据。下文 SQLite 规则只适用于原型。Java 使用 MySQL 唯一约束仲裁同图、持久化任务负责补偿，代价是可能短暂写入冗余文件、稍后才能看到缩略图。默认本机账号额度，可选 Redis/Lua 共享限流。可见性仍查 MySQL；Redis 缓存只省小图读取，同 JVM 并发读取可以共享结果。锁、S3 与消费模型实验不进入默认服务。
 
 ## 2026-12-19 · 本机私藏与公共查重
 
