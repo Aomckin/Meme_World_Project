@@ -23,6 +23,10 @@ Vault 根目录 [LICENSE](<../Meme Vault/LICENSE>) 声明 MIT。本轮借鉴技�
 - 经授权只读核验 Vault 正式库必要表结构和计数，不读取真实标题、图片、标签、描述。测试构造虚构双仓和自制缩略图，正式图像呈现未验收。
 - 复用来源：Meme Vault `1b33a1d11d5bd86e8779cb4d368a08ffa4603da9`（[MIT 许可](VAULT-LICENSE.txt)）。从 `app/utils/download_names.py` 选取单张下载命名函数用于 World 原图下载；`frontend/src/pagination.ts` 页码窗口算法改写为 Python 服务端渲染；对照 `app/storage/vault_storage.py` 分仓路径规则独立实现只读适配，不实例化会自动建目录的 Vault 存储类。
 
+## 2026-12-19 · Java 独立工程切片（仅 interview/java-mvp）
+
+[独立启动与状态图](java/README.md) · [验收](ACCEPTANCE.md)。该分支将公共贡献、收藏、媒体读取和管理下架独立实现在 Spring Boot 与 MySQL，测试了 Redis 缩略图缓存、异步任务及跨 JVM 补偿。没有迁移 Python/SQLite 数据。下文 SQLite 规则只适用于产品原型；Java 新库不需要给历史相同原件保留多个编号。与原型相比，新增文件暂存期与持久化任务恢复；代价是重复贡献也可能短暂写入副本，缩略图稍后才能看到。未接入对象存储或外部消息队列。
+
 ## 2026-12-19 · 本机私藏与公共查重
 
 - 原生 IndexedDB 保存本机私藏，使用 Blob URL 预览与导出，不使用服务器私密上传作为降级路径；浏览器配置、站点来源及账号共同限定正常界面可见范围。仅用户明确贡献时发送原件和标题。它是缓存，不是加密仓库或服务端备份。

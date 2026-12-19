@@ -1,0 +1,374 @@
+'use strict';
+
+const $ = selector => document.querySelector(selector);
+const rooms = {
+  public: ['01　／　PUBLIC ARCHIVE', '公共馆藏', '每件原作只入藏一次，每个人都能留下自己的注解。', '/api/holdings'],
+  mine: ['02　／　MY COLLECTION', '我的收藏', '备注仅自己可见。移除收藏不会撤回公共作品。', '/api/collection'],
+  exhibitions: ['03　／　EXHIBITIONS', '主题展览', '挑几件收藏，写一段序言，让别人也能逛逛你的展墙。', '/api/exhibitions'],
+  admin: ['04　／　REGISTRAR', '馆藏管理', '下架后暂停展示与下载，保留收藏和备注，恢复后重新开放。', '/api/admin/holdings'],
+};
+const works = $('#works');
+const login = $('#login');
+const upload = $('#upload');
+const form = $('#upload-form');
+const preview = $('#preview');
+const submit = form.querySelector('.primary');
+let user = null;
+let room = 'public';
+let requestId;
+let busy = false;
+let thumbnailTimer;
+
+function message(text, error = false) {
+  const status = $('#message');
+  status.classList.toggle('error', error);
+  status.textContent = text;
+  if (error) status.scrollIntoView({block: 'nearest'});
+}
+
+async function api(path, method = 'GET', data) {
+  const headers = {};
+  if (method !== 'GET') headers['X-World-Client'] = 'java-mvp';
+  let body = data;
+  if (data && !(data instanceof FormData)) {
+    headers['Content-Type'] = 'application/json';
+    body = JSON.stringify(data);
+  }
+  const response = await fetch(path, {method, headers, body, cache: 'no-store'});
+  if (response.status === 401 && path === '/api/me') return null;
+  const text = await response.text();
+  const result = text ? JSON.parse(text) : null;
+  if (!response.ok) {
+    if (response.status === 401 && user) {
+      $('dialog[open]')?.close();
+      setUser(null);
+      selectRoom('public');
+    }
+    throw new Error(result?.message || `请求失败（${response.status}）`);
+  }
+  return result;
+}
+
+// Keep navigation, identity changes and mutations in the same sequence.
+async function run(button, action) {
+  if (busy) return;
+  busy = true;
+  button.disabled = true;
+  message('');
+  const dialog = $('dialog[open]');
+  if (dialog) dialog.querySelector('[role=alert]').textContent = '';
+  try {
+    await action();
+  } catch (error) {
+    const reason = error instanceof TypeError ? `无法完成请求，请检查本地服务。${error.message}` : error.message;
+    if (dialog?.open) dialog.querySelector('[role=alert]').textContent = reason;
+    else message(reason, true);
+  } finally {
+    busy = false;
+    button.disabled = false;
+  }
+}
+
+function setUser(current) {
+  user = current;
+  $('#identity').textContent = user?.username || '';
+  $('#session').textContent = user ? '退出' : '登录';
+  $('#session').disabled = false;
+  $('[data-room=mine]').hidden = !user || user.admin;
+  $('[data-room=admin]').hidden = !user?.admin;
+  $('#contribute').textContent = user ? '＋　贡献作品' : '登录后贡献作品';
+  $('#contribute').disabled = false;
+}
+
+function selectRoom(next) {
+  clearTimeout(thumbnailTimer);
+  room = next;
+  works.replaceChildren();
+  $('#queue').hidden = room !== 'admin';
+  $('#tasks').replaceChildren();
+  const [code, name, summary] = rooms[room];
+  document.title = `${name} · 迷因世界`;
+  $('#eyebrow').textContent = code;
+  $('#title').textContent = name;
+  $('#summary').textContent = summary;
+  galleryMode(false);
+  if (location.search) history.replaceState(null, '', '/');
+  $('#new-exhibition').hidden = room !== 'exhibitions' || !user || user.admin;
+  $('#contribute').hidden = !!user?.admin || room === 'exhibitions';
+  for (const button of document.querySelectorAll('nav button')) {
+    if (button.dataset.room === room) button.setAttribute('aria-current', 'page');
+    else button.removeAttribute('aria-current');
+  }
+  $('#count').textContent = '正在读取…';
+}
+
+function createCard(template, item) {
+  const card = $(template).content.firstElementChild.cloneNode(true);
+  card.dataset.id = item.id;
+  card.querySelector('h3').textContent = item.title;
+  card.querySelector('.number').textContent = `NO. ${String(item.id).padStart(4, '0')}`;
+  return card;
+}
+
+function management(item) {
+  const card = createCard('#management', item);
+  const button = card.querySelector('button');
+  const command = item.active ? '下架' : '恢复';
+  card.querySelector('span').textContent = item.active ? '在架' : '已下架';
+  button.textContent = command;
+  button.classList.toggle('danger', item.active);
+  button.onclick = () => {
+    if (!confirm(`确认${command}《${item.title}》？`)) return;
+    run(button, async () => {
+      await api(`/api/admin/holdings/${item.id}/${item.active ? 'suspend' : 'restore'}`, 'POST');
+      await show(room);
+      message(`作品 #${item.id} 已${command}。`);
+    });
+  };
+  return card;
+}
+
+function editor(item) {
+  const noteForm = $('#editor').content.firstElementChild.cloneNode(true);
+  const note = noteForm.elements.note;
+  const save = noteForm.querySelector('[type=submit]');
+  const remove = noteForm.querySelector('.remove');
+  const path = `/api/collection/${item.id}`;
+  note.value = item.note ?? '';
+  note.oninput = () => { save.textContent = '保存备注'; };
+  noteForm.onsubmit = event => {
+    event.preventDefault();
+    run(save, async () => {
+      const value = note.value;
+      await api(path, 'PUT', {note: value});
+      if (note.value === value) save.textContent = '已保存';
+    });
+  };
+  remove.onclick = () => {
+    if (!confirm(`移除《${item.title}》和我的备注？它也会从我的所有展览中移出。公共作品和其他人的收藏不受影响。`)) return;
+    run(remove, async () => {
+      await api(path, 'DELETE');
+      noteForm.closest('article').remove();
+      updateCount();
+      message('已移除你的收藏，公共作品仍在馆内。');
+    });
+  };
+  return noteForm;
+}
+
+function thumbnail(card, item) {
+  const img = card.querySelector('img');
+  const label = card.querySelector('.frame span');
+  img.hidden = !item.thumbnailReady;
+  label.hidden = item.thumbnailReady;
+  if (!item.thumbnailReady) {
+    label.textContent = '缩略图制作中 · 查看原图 ↗';
+    return;
+  }
+  img.alt = item.title;
+  img.onerror = () => {
+    img.hidden = true;
+    label.hidden = false;
+    label.textContent = '预览不可用，请刷新馆藏';
+  };
+  img.src = `/media/${item.id}/thumbnail`;
+}
+
+function artwork(item, collected) {
+  const card = createCard('#artwork', item);
+  card.querySelector('.size').textContent = `${item.width} × ${item.height}`;
+  card.querySelector('.credit').textContent = `贡献者　${item.contributor}`;
+  card.querySelector('.frame').href = card.querySelector('.original').href = `/media/${item.id}/original`;
+  card.querySelector('.download').href = `/media/${item.id}/download`;
+  thumbnail(card, item);
+  if (room === 'mine') card.append(editor(item));
+  else if (user && !user.admin) {
+    const button = card.querySelector('.collect');
+    button.hidden = false;
+    if (collected) {
+      button.textContent = '已收藏';
+      button.disabled = true;
+    }
+    button.onclick = () => run(button, async () => {
+      await api(`/api/collection/${item.id}`, 'POST');
+      await show('mine');
+      message(`作品 #${item.id} 已加入我的收藏。`);
+    });
+  }
+  return card;
+}
+
+function updateCount() {
+  const count = works.childElementCount;
+  $('#count').textContent = `作品目录　·　${count} 件`;
+  if (!count) {
+    const empty = document.createElement('div');
+    empty.className = 'empty';
+    const title = document.createElement('h3');
+    const tip = document.createElement('p');
+    title.textContent = room === 'mine' ? '还没有收藏' : '暂无作品';
+    tip.textContent = room === 'mine' ? '到公共馆藏挑选一件喜欢的作品吧。' : '第一幅画的位置，还空着。';
+    empty.append(title, tip);
+    works.append(empty);
+  }
+}
+
+// Only replace pending images, never an in-progress note, when the worker finishes.
+function watchThumbnails(pending, attempts = 8) {
+  if (!pending.size || !attempts) return;
+  const endpoint = rooms[room][3];
+  thumbnailTimer = setTimeout(async () => {
+    try {
+      const items = await api(endpoint);
+      for (const item of items) {
+        const card = pending.get(item.id);
+        if (card?.isConnected && item.thumbnailReady) {
+          thumbnail(card, item);
+          pending.delete(item.id);
+        }
+      }
+      if ([...pending.values()].some(card => card.isConnected)) watchThumbnails(pending, attempts - 1);
+    } catch (error) {
+      message(`缩略图更新失败，请刷新。${error.message}`, true);
+    }
+  }, 1500);
+}
+
+async function showJobs() {
+  const tasks = await api('/api/admin/jobs');
+  const labels = {PENDING: '排队中', RUNNING: '执行中', SUCCEEDED: '已完成', RETRY_WAIT: '等待重试', MANUAL: '待人工处理'};
+  for (const job of tasks) {
+    const row = document.createElement('div');
+    row.className = 'row';
+    const kind = job.kind === 'THUMB' ? '生成缩略图' : '清理副本';
+    row.textContent = `#${job.id}　${kind} · ${labels[job.state]} · 已执行 ${job.attempts} 次 ${job.error || ''}`;
+    if (job.state === 'MANUAL') {
+      const button = document.createElement('button');
+      button.textContent = '重新排队';
+      button.onclick = () => run(button, async () => {
+        await api(`/api/admin/jobs/${job.id}/retry`, 'POST');
+        await show('admin');
+      });
+      row.append(button);
+    }
+    $('#tasks').append(row);
+  }
+}
+
+async function show(next) {
+  selectRoom(next);
+  try {
+    const items = await api(rooms[room][3]);
+    if (room === 'exhibitions') return exhibitionList(items);
+    if (room === 'admin') await showJobs();
+    const saved = room === 'public' && user && !user.admin ? await api('/api/collection') : [];
+    const ids = new Set(saved.map(item => item.id));
+    const pending = new Map();
+    for (const item of items) {
+      const card = room === 'admin' ? management(item) : artwork(item, ids.has(item.id));
+      if (item.thumbnailReady === false) pending.set(item.id, card);
+      works.append(card);
+    }
+    updateCount();
+    watchThumbnails(pending);
+  } catch (error) {
+    $('#count').textContent = '读取失败';
+    throw error;
+  }
+}
+
+for (const button of document.querySelectorAll('nav button')) {
+  button.onclick = () => run(button, () => show(button.dataset.room));
+}
+$('#refresh').onclick = event => run(event.currentTarget, () => show(room));
+$('#session').onclick = event => {
+  if (busy) return;
+  if (!user) return login.showModal();
+  run(event.currentTarget, async () => {
+    await api('/api/logout', 'POST');
+    setUser(null);
+    await show('public');
+  });
+};
+for (const dialog of [login, upload]) {
+  dialog.querySelector('.close').onclick = () => { if (!busy) dialog.close(); };
+  dialog.oncancel = event => { if (busy) event.preventDefault(); };
+  dialog.onclose = () => {
+    dialog.querySelector('form').reset();
+    dialog.querySelector('[role=alert]').textContent = '';
+    if (dialog === upload) clearPreview();
+  };
+}
+$('#login-form').onsubmit = event => {
+  event.preventDefault();
+  const credentials = Object.fromEntries(new FormData(event.currentTarget));
+  run(event.submitter, async () => {
+    const current = await api('/api/login', 'POST', credentials);
+    login.close();
+    setUser(current);
+    await show(user.admin ? 'admin' : 'public');
+  });
+};
+
+$('#contribute').onclick = () => {
+  if (!busy) (user ? upload : login).showModal();
+};
+function clearPreview() {
+  preview.onload = preview.onerror = null;
+  if (preview.src) URL.revokeObjectURL(preview.src);
+  preview.removeAttribute('src');
+  preview.hidden = true;
+  submit.disabled = true;
+  form.elements.consent.checked = false;
+  requestId = null;
+}
+form.elements.title.oninput = () => { requestId = null; };
+form.elements.image.onchange = () => {
+  clearPreview();
+  const file = form.elements.image.files[0];
+  const error = form.querySelector('[role=alert]');
+  error.textContent = '';
+  if (!file) return;
+  if (!['image/jpeg', 'image/png'].includes(file.type) || file.size > 8 * 1024 * 1024) {
+    error.textContent = '请选择不超过 8 MiB 的 PNG 或 JPEG 图片。';
+    return;
+  }
+  preview.onerror = () => { error.textContent = '无法读取图片，请重新选择。'; };
+  preview.onload = () => {
+    if (preview.naturalWidth * preview.naturalHeight > 12000000) {
+      error.textContent = '图片超出 1200 万像素，请缩小后再试。';
+      return;
+    }
+    preview.hidden = false;
+    submit.disabled = false;
+  };
+  preview.src = URL.createObjectURL(file);
+};
+form.onsubmit = event => {
+  event.preventDefault();
+  if (submit.disabled || !form.elements.consent.checked) return;
+  run(submit, async () => {
+    const title = form.elements.title.value.trim();
+    if (!title) throw new Error('请填写作品标题。');
+    const body = new FormData();
+    body.set('title', title);
+    body.set('image', form.elements.image.files[0]);
+    body.set('destination', 'public');
+    // A retry after a lost response must reuse the same key and original data.
+    requestId ??= crypto.randomUUID();
+    body.set('requestId', requestId);
+    const {artifactId, matched} = await api('/api/contributions', 'POST', body);
+    upload.close();
+    await show('mine');
+    message(`${matched ? '已匹配馆藏' : '公开入藏成功'} #${artifactId}，已加入我的收藏。`);
+  });
+};
+
+document.addEventListener('DOMContentLoaded', () => run($('#refresh'), async () => {
+  setUser(await api('/api/me'));
+  const id = new URLSearchParams(location.search).get('exhibition');
+  if (/^[1-9]\d*$/.test(id)) {
+    selectRoom('exhibitions');
+    await visit(id);
+  } else await show('public');
+}));

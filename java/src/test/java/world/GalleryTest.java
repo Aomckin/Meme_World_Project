@@ -1,0 +1,382 @@
+package world;
+
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.UUID;
+import java.util.concurrent.*;
+import javax.imageio.ImageIO;
+import org.junit.jupiter.api.*;
+import org.junit.jupiter.api.io.TempDir;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.mock.web.MockHttpSession;
+import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.transaction.support.TransactionTemplate;
+import static org.assertj.core.api.Assertions.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+
+@SpringBootTest(properties = {"world.worker.enabled=false",
+    "spring.datasource.url=jdbc:mysql://127.0.0.1:13317/world_java_test?connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true"})
+@AutoConfigureMockMvc
+class GalleryTest {
+    @TempDir static Path root;
+    @DynamicPropertySource static void storage(DynamicPropertyRegistry registry) {
+        registry.add("world.media", () -> root.toString());
+    }
+    @Autowired JdbcTemplate db;
+    @Autowired Intake intake;
+    @Autowired MediaJobs jobs;
+    @Autowired PrivateStore store;
+    @Autowired Catalog catalog;
+    @Autowired TransactionTemplate tx;
+    @Autowired MockMvc web;
+    static byte[] image;
+
+    @BeforeAll static void fixture() throws IOException {
+        var out = new ByteArrayOutputStream();
+        ImageIO.write(new BufferedImage(1280, 600, BufferedImage.TYPE_INT_RGB), "jpeg", out);
+        image = out.toByteArray();
+    }
+
+    @BeforeEach @AfterEach void resetLabOnly() {
+        assertThat(db.queryForObject("SELECT CONCAT(DATABASE(),':',@@port,':',CURRENT_USER())", String.class))
+            .isEqualTo("world_java_test:13317:world@127.0.0.1");
+        for (String table : List.of("exhibit", "exhibition", "media_job", "upload_attempt", "collection_entry", "artifact", "asset")) {
+            db.update("DELETE FROM world_java_test." + table);
+        }
+    }
+
+    private int count(String table) { return db.queryForObject("SELECT COUNT(*) FROM " + table, Integer.class); }
+    private String key() { return db.queryForObject("SELECT object_key FROM asset", String.class); }
+    private void drain() {
+        for (int i=0; i<100; i++) if (!jobs.runOne()) return;
+        fail("Queue failed to drain");
+    }
+
+    @Test void simultaneousContributorsHaveOneWinnerAndIndependentNotes() throws Exception {
+        var gate = new CyclicBarrier(20);
+        try (var pool = Executors.newFixedThreadPool(20)) {
+            var requests = new java.util.ArrayList<Future<Intake.Receipt>>();
+            for (int n=0; n<20; n++) {
+                String user = n%2 == 0 ? "curator" : "visitor";
+                requests.add(pool.submit(() -> {
+                    gate.await(10, TimeUnit.SECONDS);
+                    return intake.contribute(user, UUID.randomUUID(), user, image);
+                }));
+            }
+            var results = new java.util.ArrayList<Intake.Receipt>();
+            for (var f : requests) results.add(f.get(30, TimeUnit.SECONDS));
+            assertThat(results).filteredOn(r -> !r.matched()).hasSize(1);
+            assertThat(results).extracting(Intake.Receipt::artifactId).containsOnly(results.getFirst().artifactId());
+        }
+        assertThat(count("asset")).isOne();
+        assertThat(count("artifact")).isOne();
+        assertThat(count("collection_entry")).isEqualTo(2);
+        assertThat(count("media_job WHERE kind='THUMB'")).isOne();
+        assertThat(count("media_job WHERE kind='DELETE'")).isEqualTo(19);
+        long id = catalog.holdings().getFirst().id();
+        catalog.edit("visitor", id, "仅 B 可见");
+        intake.contribute("visitor", UUID.randomUUID(), "不覆盖署名", image);
+        assertThat(catalog.collection("visitor").getFirst().note()).isEqualTo("仅 B 可见");
+        assertThat(catalog.collection("curator").getFirst().note()).isEmpty();
+        drain();
+        for (String k : db.queryForList("SELECT object_key FROM upload_attempt WHERE state='MATCHED'", String.class)) {
+            assertThat(root.resolve(k)).doesNotExist();
+        }
+        assertThat(store.read(key())).isEqualTo(image);
+        var thumb = store.read(catalog.media(id).thumbnail());
+        var decoded = ImageIO.read(new java.io.ByteArrayInputStream(thumb));
+        assertThat(decoded.getWidth()).isEqualTo(640);
+        assertThat(decoded.getHeight()).isEqualTo(300);
+    }
+
+    @Test void lostResponseReplaysWithoutRecreatingRemovedCollection() throws Exception {
+        UUID request = UUID.randomUUID();
+        var receipt = intake.contribute("curator", request, "首发", image);
+        catalog.remove("curator", receipt.artifactId());
+        assertThat(intake.contribute("curator", request, "首发", image)).isEqualTo(receipt);
+        assertThat(count("collection_entry")).isZero();
+        assertThatThrownBy(() -> intake.contribute("curator", request, "改标题", image)).isInstanceOf(Problem.class);
+        assertThat(intake.contribute("visitor", request, "另一账号", image).matched()).isTrue();
+        assertThat(count("upload_attempt")).isEqualTo(2);
+        assertThat(catalog.holdings().getFirst().title()).isEqualTo("首发");
+    }
+
+    @Test void transactionRollsBackAfterFileWriteAndRecoveryDoesNotDeleteWinner() throws Exception {
+        var failedJobs = new MediaJobs(db, tx, store) {
+            @Override void enqueue(String kind, String source) { throw new IllegalStateException("injected before commit"); }
+        };
+        var interrupted = new Intake(db, tx, catalog, store, failedJobs);
+        assertThatThrownBy(() -> interrupted.contribute("curator", UUID.randomUUID(), "中断", image))
+            .hasMessage("injected before commit");
+        assertThat(count("asset")).isZero();
+        assertThat(count("artifact")).isZero();
+        String stale = db.queryForObject("SELECT object_key FROM upload_attempt WHERE state='WRITING'", String.class);
+        assertThat(store.read(stale)).isEqualTo(image);
+        intake.contribute("visitor", UUID.randomUUID(), "成功", image);
+        db.update("UPDATE upload_attempt SET expires_at=NOW()-INTERVAL 1 SECOND");
+        jobs.reap();
+        jobs.reap();
+        drain();
+        assertThat(root.resolve(stale)).doesNotExist();
+        assertThat(count("upload_attempt WHERE state='ABANDONED'")).isOne();
+        assertThat(store.read(key())).isEqualTo(image);
+        jobs.enqueue("DELETE", key());
+        drain();
+        assertThat(jobs.status().getFirst().error()).isEqualTo("REFERENCED");
+        assertThat(store.read(key())).isEqualTo(image);
+    }
+
+    @Test void staleThumbnailWorkerCannotPublishAfterReplacement() throws Exception {
+        long id = intake.contribute("curator", UUID.randomUUID(), "图", image).artifactId();
+        var paused = jobs.claim();
+        assertThat(jobs.claim()).isNull();
+        db.update("UPDATE media_job SET due_at=NOW()-INTERVAL 1 SECOND");
+        var replacement = jobs.claim();
+        jobs.execute(replacement);
+        drain();
+        jobs.execute(paused);
+        drain();
+        assertThat(catalog.media(id).thumbnail()).isEqualTo(replacement.output());
+        assertThat(root.resolve(paused.output())).doesNotExist();
+        assertThat(root.resolve(replacement.output())).exists();
+    }
+
+    @Test void reaperWinsRaceWithDelayedStoreAndReopensCleanup() throws Exception {
+        var slow = new PrivateStore(root.toString()) {
+            @Override void put(String key, byte[] bytes) throws IOException {
+                db.update("UPDATE upload_attempt SET expires_at=NOW()-INTERVAL 1 SECOND");
+                jobs.reap();
+                drain();
+                super.put(key, bytes);
+            }
+        };
+        var late = new Intake(db, tx, catalog, slow, jobs);
+        assertThatThrownBy(() -> late.contribute("curator", UUID.randomUUID(), "慢请求", image)).isInstanceOf(Problem.class);
+        drain();
+        assertThat(count("artifact")).isZero();
+        String abandoned = db.queryForObject("SELECT object_key FROM upload_attempt", String.class);
+        assertThat(root.resolve(abandoned)).doesNotExist();
+    }
+
+    private int child(String mode, String key) throws Exception {
+        var process = new ProcessBuilder(Path.of(System.getProperty("java.home"),"bin","java").toString(),
+            "-cp", System.getProperty("java.class.path"), RecoveryProbe.class.getName(), mode, key, root.toString())
+            .redirectErrorStream(true).redirectOutput(Path.of("target", "recovery-" + mode + ".log").toFile()).start();
+        try {
+            assertThat(process.waitFor(45, TimeUnit.SECONDS)).isTrue();
+            return process.exitValue();
+        } finally {
+            if (process.isAlive()) process.destroyForcibly();
+        }
+    }
+
+    @Test void freshJvmRecoversAfterForcedExitDuringCleanup() throws Exception {
+        String key = UUID.randomUUID().toString();
+        assertThat(child("interrupt", key)).isEqualTo(81);
+        assertThat(root.resolve(key)).exists();
+        assertThat(jobs.status().getFirst().state()).isEqualTo("RETRY_WAIT");
+        db.update("UPDATE media_job SET due_at=NOW()-INTERVAL 1 SECOND");
+        assertThat(child("recover", key)).isZero();
+        assertThat(root.resolve(key)).doesNotExist();
+        var result = jobs.status().getFirst();
+        assertThat(result.state()).isEqualTo("SUCCEEDED");
+        assertThat(result.attempts()).isEqualTo(2);
+        assertThat(result.failures()).isEqualTo(1);
+    }
+
+    @Test void exhaustedCleanupMustBeExplicitlyReplayed() throws Exception {
+        var blocked = new PrivateStore(root.toString()) {
+            @Override void delete(String key) throws IOException { throw new IOException("injected storage outage"); }
+        };
+        var failed = new MediaJobs(db, tx, blocked);
+        String orphan = UUID.randomUUID().toString();
+        store.put(orphan, image);
+        jobs.enqueue("DELETE", orphan);
+        for (int i=0; i<3; i++) {
+            assertThat(failed.runOne()).isTrue();
+            db.update("UPDATE media_job SET due_at=NOW()-INTERVAL 1 SECOND");
+        }
+        assertThat(jobs.runOne()).isFalse();
+        var status = jobs.status().getFirst();
+        assertThat(status.state()).isEqualTo("MANUAL");
+        assertThat(status.failures()).isEqualTo(3);
+        assertThat(root.resolve(orphan)).exists();
+        jobs.retry(status.id());
+        drain();
+        assertThat(root.resolve(orphan)).doesNotExist();
+        assertThat(jobs.status().getFirst().state()).isEqualTo("SUCCEEDED");
+    }
+
+    private MockHttpSession login(String username, String password) throws Exception {
+        return (MockHttpSession)web.perform(post("/api/login").header("X-World-Client", "java-mvp")
+                .contentType("application/json").content("{\"username\":\"" + username + "\",\"password\":\"" + password + "\"}"))
+            .andExpect(status().isOk()).andReturn().getRequest().getSession();
+    }
+
+    private String draft(long id) {
+        return """
+            {"title":"夜间列车","intro":"请在这里等一会儿。","items":[{"artifactId":%d,"caption":"月升","frame":"ivory"}]}
+            """.formatted(id);
+    }
+
+    private String createShow(MockHttpSession owner, long id) throws Exception {
+        var result = web.perform(post("/api/exhibitions").session(owner).header("X-World-Client", "java-mvp")
+                .contentType("application/json").content(draft(id))).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsByteArray();
+        return "/api/exhibitions/" + new com.fasterxml.jackson.databind.ObjectMapper().readTree(result).get("id").asLong();
+    }
+
+    @Test void privateWallRequiresOwnerAndExplicitPublication() throws Exception {
+        var owner = login("curator", "gallery-a");
+        var other = login("visitor", "gallery-b");
+        long art = intake.contribute("curator", UUID.randomUUID(), "原图", image).artifactId();
+        catalog.edit("curator", art, "NOT_FOR_DISPLAY");
+        String path = createShow(owner, art);
+        web.perform(get("/api/exhibitions")).andExpect(content().json("[]"));
+        web.perform(get("/api/exhibitions").session(other)).andExpect(content().json("[]"));
+        web.perform(get(path)).andExpect(status().isNotFound());
+        web.perform(get(path).session(other)).andExpect(status().isNotFound());
+        web.perform(get(path).session(owner)).andExpect(jsonPath("$.published").value(false))
+            .andExpect(jsonPath("$.items[0].caption").value("月升"));
+        for (String command : List.of("publish", "withdraw")) {
+            web.perform(post(path+"/"+command).session(other).header("X-World-Client","java-mvp")).andExpect(status().isNotFound());
+        }
+        web.perform(put(path).session(other).header("X-World-Client","java-mvp").contentType("application/json").content(draft(art)))
+            .andExpect(status().isNotFound());
+        web.perform(post(path+"/publish").header("X-World-Client","java-mvp")).andExpect(status().isUnauthorized());
+        web.perform(post(path+"/publish").session(owner).header("X-World-Client","java-mvp")).andExpect(status().isOk());
+        web.perform(get(path)).andExpect(status().isOk()).andExpect(jsonPath("$.items[0].artifactId").value(art))
+            .andExpect(jsonPath("$.items[0].note").doesNotExist())
+            .andExpect(content().string(org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("NOT_FOR_DISPLAY"))));
+        web.perform(put(path).session(owner).header("X-World-Client","java-mvp").contentType("application/json").content(draft(art)))
+            .andExpect(status().isConflict());
+        web.perform(post("/api/collection/"+art).session(other).header("X-World-Client","java-mvp")).andExpect(status().isOk());
+        web.perform(post(path+"/withdraw").session(owner).header("X-World-Client","java-mvp")).andExpect(status().isOk());
+        web.perform(get(path).session(other)).andExpect(status().isNotFound());
+        assertThat(catalog.collection("visitor").getFirst().note()).isEmpty();
+        assertThat(catalog.collection("curator").getFirst().note()).isEqualTo("NOT_FOR_DISPLAY");
+    }
+
+    @Test void publishingRechecksAllPiecesAndSuspensionHidesThePlaqueAndCover() throws Exception {
+        var owner = login("curator", "gallery-a");
+        long art = intake.contribute("curator", UUID.randomUUID(), "上弦月", image).artifactId();
+        String path = createShow(owner, art);
+        db.update("UPDATE artifact SET active=FALSE WHERE id=?", art);
+        web.perform(post(path+"/publish").session(owner).header("X-World-Client","java-mvp")).andExpect(status().isConflict());
+        web.perform(get(path)).andExpect(status().isNotFound());
+        db.update("UPDATE artifact SET active=TRUE WHERE id=?", art);
+        web.perform(post(path+"/publish").session(owner).header("X-World-Client","java-mvp")).andExpect(status().isOk());
+        db.update("UPDATE artifact SET active=FALSE WHERE id=?", art);
+        web.perform(get(path)).andExpect(jsonPath("$.items").isEmpty());
+        web.perform(get("/api/exhibitions")).andExpect(jsonPath("$[0].count").value(0)).andExpect(jsonPath("$[0].coverId").isEmpty());
+        db.update("UPDATE artifact SET active=TRUE WHERE id=?", art);
+        web.perform(get(path)).andExpect(jsonPath("$.items[0].frame").value("ivory"));
+        catalog.collect("visitor", art);
+        String other = createShow(login("visitor", "gallery-b"), art);
+        catalog.remove("curator", art);
+        catalog.collect("curator", art);
+        web.perform(get(path)).andExpect(jsonPath("$.items").isEmpty());
+        web.perform(get(other).session(login("visitor", "gallery-b"))).andExpect(jsonPath("$.items[0].artifactId").value(art));
+        assertThat(count("exhibit")).isOne();
+        assertThat(count("artifact")).isOne();
+    }
+
+    @Test void draftReplacementIsAtomicAndOrderingIsIndependentOfArtifactId() throws Exception {
+        var owner = login("curator", "gallery-a");
+        long first = intake.contribute("curator", UUID.randomUUID(), "甲", image).artifactId();
+        var secondImage = new ByteArrayOutputStream();
+        ImageIO.write(new BufferedImage(12, 8, BufferedImage.TYPE_INT_RGB), "png", secondImage);
+        long second = intake.contribute("visitor", UUID.randomUUID(), "乙", secondImage.toByteArray()).artifactId();
+        String path = createShow(owner, first);
+        String ordered = """
+            {"title":"月台","intro":"二号线","items":[{"artifactId":%d,"caption":"夜","frame":"black"},
+            {"artifactId":%d,"caption":"昼","frame":"walnut"}]}
+            """.formatted(second, first);
+        web.perform(put(path).session(owner).header("X-World-Client","java-mvp").contentType("application/json").content(ordered))
+            .andExpect(status().isConflict());
+        web.perform(get(path).session(owner)).andExpect(jsonPath("$.title").value("夜间列车"))
+            .andExpect(jsonPath("$.items[0].caption").value("月升"));
+        catalog.collect("curator", second);
+        for (String invalid : List.of(ordered.replace("black", "blue"), ordered.replace(":"+second+",", ":"+first+","),
+                "{\"title\":\"空展\",\"intro\":\"\",\"items\":[]}")) {
+            web.perform(put(path).session(owner).header("X-World-Client","java-mvp").contentType("application/json").content(invalid))
+                .andExpect(status().isUnprocessableEntity());
+        }
+        web.perform(put(path).session(owner).header("X-World-Client","java-mvp").contentType("application/json").content(ordered))
+            .andExpect(status().isOk());
+        web.perform(get(path).session(owner)).andExpect(jsonPath("$.items[0].artifactId").value(second))
+            .andExpect(jsonPath("$.items[1].artifactId").value(first)).andExpect(jsonPath("$.items[1].caption").value("昼"));
+        web.perform(get("/api/exhibitions").session(owner)).andExpect(jsonPath("$[0].coverId").value(second));
+        db.update("UPDATE artifact SET active=FALSE WHERE id=?", second);
+        web.perform(get("/api/exhibitions").session(owner)).andExpect(jsonPath("$[0].coverId").value(first));
+        web.perform(post(path+"/publish").session(owner).header("X-World-Client","java-mvp")).andExpect(status().isConflict());
+    }
+
+    @Test void warmRedisPreviewStillRequiresLiveVisibility() throws Exception {
+        long id = intake.contribute("curator", UUID.randomUUID(), "缩略图", image).artifactId();
+        drain();
+        int port = PreviewCacheTest.port();
+        var server = PreviewCacheTest.server(port);
+        server.start();
+        try (var cache = new Thumbnails(store, port)) {
+            var api = new GalleryApi(catalog, intake, store, jobs, cache);
+            byte[] bytes = api.media(id, "thumbnail").getBody();
+            // Remove the test thumbnail so that only Redis can supply it.
+            store.delete(catalog.media(id).thumbnail());
+            assertThat(api.media(id, "thumbnail").getBody()).isEqualTo(bytes);
+            api.manage(id, "suspend");
+            assertThatThrownBy(() -> api.media(id, "thumbnail")).isInstanceOf(Problem.class)
+                .extracting(e -> ((Problem)e).status).isEqualTo(404);
+            api.manage(id, "restore");
+            assertThat(api.media(id, "thumbnail").getBody()).isEqualTo(bytes);
+        } finally { server.stop(); }
+    }
+
+    @Test void publicVisibilityIsCheckedAgainAfterSuspension() throws Exception {
+        var user = login("curator", "gallery-a");
+        var admin = login("operator", "gallery-ops");
+        UUID key = UUID.randomUUID();
+        long id = intake.contribute("curator", key, "原图", image).artifactId();
+        drain();
+        web.perform(get("/api/collection")).andExpect(status().isUnauthorized());
+        web.perform(get("/api/admin/jobs").session(user)).andExpect(status().isForbidden());
+        web.perform(delete("/api/collection/" + id).session(user)).andExpect(status().isForbidden());
+        web.perform(get("/media/" + id + "/download")).andExpect(status().isOk()).andExpect(content().bytes(image));
+        web.perform(post("/api/admin/holdings/"+id+"/suspend").session(admin).header("X-World-Client","java-mvp"))
+            .andExpect(status().isOk());
+        for (var variant : List.of("original","thumbnail","download")) {
+            web.perform(get("/media/"+id+"/"+variant).session(admin)).andExpect(status().isNotFound());
+        }
+        web.perform(get("/api/collection").session(user)).andExpect(content().json("[]"));
+        assertThat(catalog.holdings()).isEmpty();
+        assertThatThrownBy(() -> intake.contribute("curator", key, "原图", image)).isInstanceOf(Problem.class);
+        assertThatThrownBy(() -> intake.contribute("visitor", UUID.randomUUID(), "重传", image)).isInstanceOf(Problem.class);
+        drain();
+        assertThat(count("collection_entry")).isOne();
+        assertThat(count("asset")).isOne();
+        assertThat(store.read(key())).isEqualTo(image);
+    }
+
+    @Test void explicitConsentAndRealImageRequired() throws Exception {
+        var user = login("visitor", "gallery-b");
+        for (String destination : List.of("private", "public")) {
+            var bytes = destination.equals("public") ? new byte[]{0,1,2} : image;
+            web.perform(multipart("/api/contributions").file(new MockMultipartFile("image", "fake.jpg", "image/jpeg", bytes))
+                    .param("title","拒绝").param("destination",destination).param("requestId",UUID.randomUUID().toString())
+                    .session(user).header("X-World-Client","java-mvp"))
+                .andExpect(status().isUnprocessableEntity());
+        }
+        assertThat(count("upload_attempt")).isZero();
+    }
+}

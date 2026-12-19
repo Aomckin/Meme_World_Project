@@ -1,0 +1,76 @@
+CREATE TABLE IF NOT EXISTS asset (
+  sha256 CHAR(64) CHARACTER SET ascii PRIMARY KEY,
+  object_key CHAR(36) CHARACTER SET ascii NOT NULL UNIQUE,
+  mime VARCHAR(32) NOT NULL,
+  width INT NOT NULL,
+  height INT NOT NULL,
+  byte_size INT NOT NULL
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS artifact (
+  id BIGINT PRIMARY KEY AUTO_INCREMENT,
+  sha256 CHAR(64) CHARACTER SET ascii NOT NULL UNIQUE,
+  title VARCHAR(120) NOT NULL,
+  contributor VARCHAR(32) NOT NULL,
+  active BOOLEAN NOT NULL DEFAULT TRUE,
+  FOREIGN KEY (sha256) REFERENCES asset(sha256)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS collection_entry (
+  username VARCHAR(32) NOT NULL,
+  artifact_id BIGINT NOT NULL,
+  note VARCHAR(500) NOT NULL DEFAULT '',
+  PRIMARY KEY (username, artifact_id),
+  FOREIGN KEY (artifact_id) REFERENCES artifact(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS exhibition (
+  id BIGINT PRIMARY KEY AUTO_INCREMENT,
+  owner VARCHAR(32) NOT NULL,
+  title VARCHAR(80) NOT NULL,
+  intro VARCHAR(500) NOT NULL DEFAULT '',
+  published BOOLEAN NOT NULL DEFAULT FALSE,
+  UNIQUE (owner, id),
+  INDEX public_shows(published, id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS exhibit (
+  exhibition_id BIGINT NOT NULL,
+  owner VARCHAR(32) NOT NULL,
+  artifact_id BIGINT NOT NULL,
+  position_no INT NOT NULL,
+  caption VARCHAR(200) NOT NULL DEFAULT '',
+  frame ENUM('walnut','ivory','black') NOT NULL,
+  PRIMARY KEY (exhibition_id, artifact_id),
+  UNIQUE (exhibition_id, position_no),
+  FOREIGN KEY (owner, exhibition_id) REFERENCES exhibition(owner, id),
+  FOREIGN KEY (owner, artifact_id) REFERENCES collection_entry(username, artifact_id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS upload_attempt (
+  username VARCHAR(32) NOT NULL,
+  request_id CHAR(36) CHARACTER SET ascii NOT NULL,
+  object_key CHAR(36) CHARACTER SET ascii NOT NULL UNIQUE,
+  sha256 CHAR(64) CHARACTER SET ascii NOT NULL,
+  title VARCHAR(120) NOT NULL,
+  state ENUM('WRITING','PUBLISHED','MATCHED','BLOCKED','ABANDONED') NOT NULL,
+  artifact_id BIGINT,
+  expires_at DATETIME(6) NOT NULL,
+  PRIMARY KEY (username, request_id),
+  INDEX attempt_expiry(state, expires_at),
+  FOREIGN KEY (artifact_id) REFERENCES artifact(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS media_job (
+  id BIGINT PRIMARY KEY AUTO_INCREMENT,
+  kind ENUM('THUMB','DELETE') NOT NULL,
+  source_key VARCHAR(80) CHARACTER SET ascii NOT NULL,
+  state ENUM('PENDING','RUNNING','RETRY_WAIT','SUCCEEDED','MANUAL') NOT NULL DEFAULT 'PENDING',
+  attempt_no INT NOT NULL DEFAULT 0,
+  failures INT NOT NULL DEFAULT 0,
+  due_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+  last_error VARCHAR(120),
+  output_key VARCHAR(80) CHARACTER SET ascii,
+  UNIQUE (kind, source_key),
+  INDEX runnable(state, due_at, id)
+) ENGINE=InnoDB;

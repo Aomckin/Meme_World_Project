@@ -10,3 +10,6 @@
 **/media/*.media
 __pycache__/
 .pytest_cache/
+/java/target/
+/java/.idea/
+/java/*.iml

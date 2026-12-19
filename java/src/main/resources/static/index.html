@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>公共馆藏 · 迷因世界</title>
+  <link rel="stylesheet" href="/world.css">
+  <script defer src="/world.js"></script>
+  <script defer src="/exhibitions.js"></script>
+  <link rel="stylesheet" href="/exhibitions.css">
+</head>
+<body>
+  <header>
+    <div class="wrap top">
+      <div class="brand"><span class="mark" aria-hidden="true"></span>迷因世界 <small>JAVA</small></div>
+      <nav aria-label="展馆导航">
+        <button data-room="public" aria-current="page">公共馆藏</button>
+        <button data-room="mine" hidden>我的收藏</button>
+        <button data-room="exhibitions">主题展览</button>
+        <button data-room="admin" hidden>馆藏管理</button>
+      </nav>
+      <div class="account"><span id="identity"></span><button id="session" disabled>登录</button></div>
+    </div>
+  </header>
+  <main class="wrap">
+    <section class="intro" aria-labelledby="title">
+      <div>
+        <div class="eyebrow" id="eyebrow">01　／　PUBLIC ARCHIVE</div>
+        <h1 id="title">公共馆藏</h1>
+        <p id="summary">每件原作只入藏一次，每个人都能留下自己的注解。</p>
+        <button class="primary" id="contribute" disabled>＋　贡献作品</button>
+        <button class="primary" id="new-exhibition" hidden>新建展览</button>
+      </div>
+      <svg class="hall" viewBox="0 0 480 230" aria-hidden="true">
+        <defs>
+          <clipPath id="arch"><path d="M142 213V104a90 90 0 0 1 180 0v109Z"/></clipPath>
+          <pattern id="hatch" width="5" height="5" patternUnits="userSpaceOnUse"><path d="M0 0v5" stroke="#a8895a"/></pattern>
+        </defs>
+        <g clip-path="url(#arch)">
+          <path fill="#d7dfce" d="M142 0h180v214H142z"/>
+          <circle cx="255" cy="86" r="37" fill="#c26440"/>
+          <path fill="#8eaa96" d="M119 156q62-88 132-20t97-43v122H119Z"/>
+          <path fill="#456956" d="M139 175q51-6 94-42t97-20v103H139Z"/>
+          <path fill="#243d32" d="M134 138q73 8 120 43t90 0v35H134Z"/>
+          <path stroke="#243d32" fill="none" stroke-width="2" d="M181 81l8 4 8-6m-3-10 7 3 6-5"/>
+        </g>
+        <g fill="none" stroke="#9b8052"><path d="M134 213V104a98 98 0 0 1 196 0v109M8 213h463M89 213l-19 17m330-17 28 17"/>
+          <path d="M31 95h76v86H31zM38 102h62v72H38zM367 63h86v103h-86zM373 69h74v91h-74z"/>
+        </g>
+        <path fill="#a68e58" d="M49 113h40v50H49z"/><circle cx="72" cy="131" r="11" fill="#f7e3bc"/>
+        <path fill="url(#hatch)" d="M385 81h50v66h-50z"/>
+        <path fill="#304a3b" d="M385 147l18-54 32 54zM170 213v-33l-8-17 14 8 12-9-4 18q17 18 11 33z"/>
+        <path fill="none" stroke="#304a3b" stroke-linecap="round" stroke-width="5" d="M190 211q25 1 19-17"/>
+        <path stroke="#a8895a" stroke-width="3" d="M90 188h17m329-15h17"/>
+      </svg>
+    </section>
+    <div class="bar">
+      <h2 id="count">正在开馆…</h2>
+      <button id="refresh" class="text" disabled>↻　刷新</button>
+    </div>
+    <noscript>请启用 JavaScript 后访问本馆。</noscript>
+    <p id="message" role="status"></p>
+    <section id="works" aria-label="作品列表"></section>
+    <section id="exhibition-space" hidden aria-label="展厅">
+      <div class="row exhibition-tools">
+        <button class="text" id="back-exhibitions">←　全部展览</button>
+        <button class="text" id="refresh-exhibition">↻　刷新展览</button>
+      </div>
+      <div id="exhibition-page"></div>
+    </section>
+    <details id="queue" hidden>
+      <summary>后台任务 · 最近 100 条</summary>
+      <p>缩略图和多余副本清理独立执行。连续三次失败后，将在这里等待人工重试。</p>
+      <div id="tasks"></div>
+    </details>
+  </main>
+  <footer><div class="wrap"><span>MEME WORLD　 /　 JAVA</span>独立演示馆 · 与 Python 版不共享账号、数据库和媒体，不提供本机私藏。</div></footer>
+
+  <dialog id="login" aria-labelledby="login-title">
+    <form id="login-form" method="dialog">
+      <div class="row"><h2 id="login-title">登录本馆</h2><button type="button" class="close" aria-label="关闭">×</button></div>
+      <small>独立演示账号（请只使用测试图片）<br>curator / gallery-a　·　visitor / gallery-b<br>馆员 operator / gallery-ops</small>
+      <label>账号<input name="username" autocomplete="username" required autofocus></label>
+      <label>密码<input name="password" type="password" autocomplete="current-password" required></label>
+      <p role="alert"></p>
+      <button class="primary">登录</button>
+    </form>
+  </dialog>
+  <dialog id="upload" aria-labelledby="upload-title">
+    <form id="upload-form" method="dialog">
+      <div class="row"><h2 id="upload-title">贡献给公共馆藏</h2><button type="button" class="close" aria-label="关闭">×</button></div>
+      <label>作品标题<input name="title" required autofocus></label>
+      <label>图片文件<input name="image" type="file" accept="image/png,image/jpeg" required></label>
+      <small>PNG / JPEG · 不超过 8 MiB、1200 万像素。选图不会上传。</small>
+      <img id="preview" alt="本地预览" hidden>
+      <p>新作品将公开标题、贡献者和原图（可能含位置等信息）。相同原件只加入我的收藏，沿用原有署名和标题。移除收藏不会撤回公开作品。</p>
+      <label class="consent"><input name="consent" type="checkbox" required>我有权分享这张图片，并同意公开入藏。</label>
+      <p role="alert"></p>
+      <button class="primary" disabled>确认公开入藏</button>
+    </form>
+  </dialog>
+
+  <template id="exhibition-listing">
+    <article class="exhibition-card">
+      <div class="poster"><img loading="lazy" alt=""><span aria-hidden="true" hidden>空厅</span></div>
+      <div class="caption">
+        <div class="row"><small class="number"></small><small class="visibility"></small></div>
+        <h3></h3><p class="credit"></p><p class="short-intro"></p>
+        <button class="visit-exhibition text"></button>
+      </div>
+    </article>
+  </template>
+  <template id="exhibition-editor">
+    <form id="exhibition-form" autocomplete="off">
+      <div class="eyebrow">CURATOR’S STUDIO　／　策展工作台</div>
+      <h1>新建展览</h1>
+      <p>先保存为仅自己可见的展览。预览满意后，再决定是否公开。</p>
+      <div class="exhibition-fields">
+        <label>展览名称<input name="title" maxlength="80" required placeholder="为这次相遇起个名字"></label>
+        <label>展览序言<textarea name="intro" rows="3" maxlength="500" placeholder="写给观众的话，选填"></textarea></label>
+      </div>
+      <div class="studio">
+        <section>
+          <h2>从我的收藏选图</h2>
+          <p>点选一至三十件作品，首件作为封面。</p>
+          <div id="picker"></div>
+          <button type="button" id="find-art" hidden>去公共馆藏挑选作品</button>
+        </section>
+        <section>
+          <div class="row"><h2>上墙顺序</h2><span class="number" id="selection-count" aria-live="polite"></span></div>
+          <p>铭牌面向观众，独立于收藏中的私人备注。</p>
+          <div id="lineup"></div>
+          <p id="blank-wall" class="empty">选中的作品会按顺序陈列在这里。</p>
+        </section>
+      </div>
+      <div class="studio-actions">
+        <p id="replacement-note" hidden>下架等原因可能使部分原展项暂时隐藏。保存会用当前清单完整替换原展项，未显示的展项也会移除。若想保留，请返回而不保存。</p>
+        <button type="submit" class="primary" id="save-exhibition" disabled>保存并预览</button>
+      </div>
+    </form>
+  </template>
+  <template id="exhibition-entry">
+    <article class="placement">
+      <div class="placed-art"><img loading="lazy" alt=""></div>
+      <div class="placement-fields">
+        <small class="number"></small><h3></h3>
+        <label>画框<select name="frame"><option value="walnut">胡桃木</option><option value="ivory">象牙白</option><option value="black">墨黑</option></select></label>
+        <label>铭牌<textarea name="caption" rows="2" maxlength="200" placeholder="关于这件作品，最多 200 字"></textarea></label>
+        <div class="placement-actions"><button type="button" class="move-up">上移</button><button type="button" class="move-down">下移</button><button type="button" class="unpick text danger">移出展览</button></div>
+      </div>
+    </article>
+  </template>
+  <template id="exhibition-detail">
+    <section id="exhibition-view" aria-labelledby="exhibition-title">
+      <div class="exhibition-heading">
+        <div class="eyebrow"></div>
+        <h1 id="exhibition-title"></h1>
+        <p class="credit"></p>
+        <p class="introduction"></p>
+        <a id="exhibition-link" target="_blank" rel="noopener" hidden>本场展览链接 ↗</a>
+        <div class="owner-actions" hidden>
+          <button id="edit-exhibition">编辑展览</button>
+          <button id="publish-exhibition" class="primary">公开展览</button>
+          <button id="withdraw-exhibition" class="danger">撤回展览</button>
+        </div>
+      </div>
+      <div id="wall"></div>
+    </section>
+  </template>
+  <template id="exhibit-template">
+    <article class="exhibit">
+      <a class="frame" target="_blank" rel="noopener"><img loading="lazy" alt=""><span hidden></span></a>
+      <div class="caption">
+        <small class="number"></small><h3></h3><p class="credit"></p><p class="plaque"></p>
+        <div class="links"><a class="original" target="_blank" rel="noopener">查看原图 ↗</a><button class="collect" hidden>加入收藏</button></div>
+      </div>
+    </article>
+  </template>
+  <template id="artwork">
+    <article>
+      <a class="frame" target="_blank" rel="noopener"><img loading="lazy" alt=""><span hidden></span></a>
+      <div class="caption">
+        <div class="row"><small class="number"></small><small class="size"></small></div>
+        <h3></h3>
+        <p class="credit"></p>
+        <div class="links"><a class="original" target="_blank" rel="noopener">查看原图 ↗</a><a class="download" download>下载</a><button class="collect" hidden>加入收藏</button></div>
+      </div>
+    </article>
+  </template>
+  <template id="editor">
+    <form class="note">
+      <label>私人备注<textarea name="note" rows="3" maxlength="500" placeholder="仅自己可见，最多 500 字"></textarea></label>
+      <div class="row"><button type="submit">保存备注</button><button type="button" class="remove text danger">移除收藏</button></div>
+    </form>
+  </template>
+  <template id="management">
+    <article class="row record"><small class="number"></small><h3></h3><span></span><button></button></article>
+  </template>
+</body>
+</html>
