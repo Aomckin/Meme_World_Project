@@ -1,3 +1,4 @@
+import hashlib
 import hmac
 import os
 import re
@@ -14,11 +15,11 @@ from fastapi.staticfiles import StaticFiles
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from world import gallery, holdings
+from world import gallery, holdings, related
 from world.download_names import safe_download_filename, safe_extension
 from world.vault_reader import VaultReadError, VaultThumbnailNotFound, pagination_tokens
 from world.db import connect, create_member, initialize, password_hash, session_hash
-from world.media import MAX_BYTES, MAX_UPLOADS, MediaError, paths, remove_image, save_image
+from world.media import MAX_BYTES, MAX_UPLOADS, MediaError, check_size, paths, remove_image, save_image
 
 ROOT = Path(__file__).resolve().parent.parent
 COOKIE = "meme_world_local"
@@ -70,13 +71,17 @@ def current_user(request: Request, db: DB) -> sqlite3.Row | None:
     if token:
         user = db.execute(
             """
-            SELECT u.id, u.name, u.username, m.id AS museum_id, m.name AS museum
+            SELECT u.id, u.name, u.username, u.salt, m.id AS museum_id, m.name AS museum
             FROM sessions s JOIN users u ON s.user_id = u.id
             JOIN museums m ON m.owner_id = u.id
             WHERE s.token_hash = ? AND s.expires_at > ?
             """,
             (session_hash(token), int(time.time())),
         ).fetchone()
+    # A fresh database can reuse both numeric IDs and usernames at this origin.
+    # Scope the browser's store to this installation's account, not its session.
+    if user:
+        request.state.local_scope = hashlib.sha256(f"world-local:{user['id']}:{user['salt']}".encode()).hexdigest()
     request.state.user = user
     return user
 
@@ -306,9 +311,25 @@ def create_app(data_dir: Path | None = None) -> FastAPI:
             return go('/login')
         return page(request, 'collection', entries=gallery.entries(db, user['id'], q), quota=MAX_UPLOADS, q=q.strip())
 
+    @app.get('/api/collection/account')
+    def collection_account(request: Request, user: User):
+        return {'scope': request.state.local_scope}
+
     @app.get('/api/collection')
     def collection_api(db: DB, user: User, q: Annotated[str, Query(max_length=120)] = ''):
         return [dict(entry) for entry in gallery.entries(db, user['id'], q)]
+
+    def collect_match(db, user_id: int, digest: str) -> RedirectResponse | None:
+        # POST already holds the SQLite writer lock. Check before quota and file writes.
+        match = db.execute('''SELECT a.id, a.is_public FROM public_fingerprints f
+            JOIN artifacts a ON a.id=f.artifact_id WHERE f.sha256=?
+            ORDER BY a.is_public, a.id LIMIT 1''', (digest,)).fetchone()
+        if not match:
+            return None
+        if not match['is_public']:
+            raise GalleryError(409, '该文件暂不能入藏。')
+        entry_id = holdings.collect(db, user_id, match['id'])
+        return go(f'/collection?matched=1#entry-{entry_id}')
 
     @app.post("/collection/upload")
     def upload(
@@ -316,15 +337,24 @@ def create_app(data_dir: Path | None = None) -> FastAPI:
         title: Annotated[str, Form(max_length=120)],
         image: Annotated[UploadFile, File()],
         request: Request,
-        destination: Annotated[Literal['public', 'private'], Form()] = 'private',
+        destination: Annotated[Literal['public'], Form()],
     ):
+        scope = request.headers.get('X-World-Account')
+        if scope is not None and scope != request.state.local_scope:
+            raise GalleryError(409, '登录账号已切换，请刷新页面后再贡献。')
         title = required_text(title, "藏品名称")
-        total = db.execute("SELECT COUNT(*) FROM artifacts WHERE owner_id = ?", (user["id"],)).fetchone()[0]
-        if total >= MAX_UPLOADS:
-            raise GalleryError(409, "此账号已达到 30 件上传限额。")
-        root = request.app.state.data / "media"
+        root = request.app.state.data / 'media'
+        content = image.file.read(MAX_BYTES + 1)
         try:
-            stored = save_image(root, image.file.read(MAX_BYTES + 1))
+            check_size(content)
+            digest = hashlib.sha256(content).hexdigest()
+            match = collect_match(db, user['id'], digest)
+            if match:
+                return match
+            total = db.execute('SELECT COUNT(*) FROM artifacts WHERE owner_id = ?', (user['id'],)).fetchone()[0]
+            if total >= MAX_UPLOADS:
+                raise GalleryError(409, f'此账号已达到 {MAX_UPLOADS} 件上传限额。')
+            stored = save_image(root, content)
         except MediaError as error:
             raise GalleryError(422, str(error)) from error
         try:
@@ -336,16 +366,13 @@ def create_app(data_dir: Path | None = None) -> FastAPI:
                 "INSERT INTO artifacts(owner_id, asset_id, title) VALUES (?, ?, ?)",
                 (user["id"], asset_id, title),
             ).lastrowid
-            db.execute(
-                "INSERT INTO collection_entries(user_id, artifact_id) VALUES (?, ?)", (user["id"], artifact_id)
-            )
-            if destination == 'public':
-                holdings.contribute(db, artifact_id)
+            entry_id = holdings.collect(db, user['id'], artifact_id)
+            holdings.contribute(db, artifact_id, digest, paths(root, stored.key)[1])
             db.commit()
-        except sqlite3.Error:
+        except (sqlite3.Error, OSError):
             remove_image(root, stored.key)
             raise
-        return go("/collection")
+        return go(f'/collection#entry-{entry_id}')
 
     @app.post("/collection/{entry_id}/details")
     def edit_entry(
@@ -358,7 +385,7 @@ def create_app(data_dir: Path | None = None) -> FastAPI:
         return go(f"/collection#entry-{entry_id}")
 
     @app.post('/collection/{entry_id}/contribute')
-    def contribute(entry_id: int, db: DB, user: User, artifact_id: Annotated[int, Form()],
+    def contribute(entry_id: int, request: Request, db: DB, user: User, artifact_id: Annotated[int, Form()],
                    confirm: Annotated[Literal['contribute'], Form()]):
         entry = own_entry(db, user, entry_id)
         # Entry IDs can be reused after removal; consent is for this exact work.
@@ -366,7 +393,14 @@ def create_app(data_dir: Path | None = None) -> FastAPI:
             raise GalleryError(409, '收藏已变化，请刷新后重新确认藏品。')
         if not entry['is_uploader'] or entry['is_holding']:
             raise GalleryError(403, '只能贡献自己上传、尚未入藏的作品。')
-        holdings.contribute(db, artifact_id)
+        key = db.execute('''SELECT s.storage_key FROM assets s JOIN artifacts a ON a.asset_id=s.id
+                            WHERE a.id=?''', (artifact_id,)).fetchone()[0]
+        original, thumbnail = paths(request.app.state.data / 'media', key)
+        digest = holdings.original_digest(original)
+        match = collect_match(db, user['id'], digest)
+        if match:
+            return match  # Do not rewrite existing notes or exhibition references.
+        holdings.contribute(db, artifact_id, digest, thumbnail)
         return go(f'/collection#entry-{entry_id}')
 
     @app.post('/collection/{entry_id}/visibility')
@@ -548,7 +582,31 @@ def create_app(data_dir: Path | None = None) -> FastAPI:
         saved = user is not None and db.execute(
             "SELECT 1 FROM collection_entries WHERE user_id = ? AND artifact_id = ?", (user["id"], item["id"])
         ).fetchone() is not None
-        return page(request, "artifact", item=item, saved=saved)
+        return page(request, 'artifact', item=item, saved=saved, kinds=related.KINDS,
+                    candidates=related.similar(db, item['id']) if item['is_holding'] else [],
+                    links=related.links(db, item['id']) if item['is_holding'] else [])
+
+    @app.post('/artifacts/{artifact_id}/links')
+    def link_holdings(artifact_id: int, db: DB, user: User, target_id: Annotated[int, Form(gt=0, le=2**63-1)],
+                      kind: Annotated[str, Form()]):
+        if artifact_id == target_id or kind not in related.KINDS:
+            raise GalleryError(422, '请选择两件不同的公共馆藏和有效的关联类型。')
+        count = db.execute('''SELECT COUNT(*) FROM public_holdings h JOIN artifacts a ON a.id=h.artifact_id
+                              WHERE a.id IN (?, ?) AND a.is_public''', (artifact_id, target_id)).fetchone()[0]
+        if count != 2:
+            raise not_found()
+        db.execute('''INSERT INTO holding_links(source_id, target_id, kind, author_id) VALUES (?, ?, ?, ?)
+                      ON CONFLICT(source_id, target_id, author_id) DO UPDATE SET kind=excluded.kind,
+                      created_at=CURRENT_TIMESTAMP''', (artifact_id, target_id, kind, user['id']))
+        return go(f'/artifacts/{artifact_id}#links')
+
+    @app.post('/artifacts/{artifact_id}/links/{target_id}/remove')
+    def unlink_holdings(artifact_id: int, target_id: int, db: DB, user: User):
+        deleted = db.execute('DELETE FROM holding_links WHERE source_id=? AND target_id=? AND author_id=?',
+                             (artifact_id, target_id, user['id']))
+        if not deleted.rowcount:
+            raise not_found()
+        return go(f'/artifacts/{artifact_id}#links')
 
     @app.get("/api/artifacts/{artifact_id}")
     def artifact_api(item: Annotated[sqlite3.Row, Depends(visible_artifact, scope="function")]):
@@ -562,10 +620,7 @@ def create_app(data_dir: Path | None = None) -> FastAPI:
     ):
         if not item["is_public"]:
             raise not_found()
-        db.execute(
-            "INSERT INTO collection_entries(user_id, artifact_id) VALUES (?, ?) ON CONFLICT(user_id, artifact_id) DO NOTHING",
-            (user["id"], item["id"]),
-        )
+        holdings.collect(db, user['id'], item['id'])
         return go(f"/artifacts/{item['id']}")
 
     @app.get("/media/{artifact_id}/{variant}")

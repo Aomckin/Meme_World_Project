@@ -57,6 +57,23 @@ CREATE TABLE IF NOT EXISTS public_holdings (
     artifact_id INTEGER PRIMARY KEY REFERENCES artifacts(id),
     contributed_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+-- Old public holdings can have identical originals. Keep every identity: only
+-- subsequent contributions are deduplicated under the writer transaction.
+CREATE TABLE IF NOT EXISTS public_fingerprints (
+    artifact_id INTEGER PRIMARY KEY REFERENCES public_holdings(artifact_id),
+    sha256 TEXT NOT NULL,
+    preview BLOB NOT NULL
+);
+CREATE INDEX IF NOT EXISTS public_by_sha256 ON public_fingerprints(sha256);
+CREATE TABLE IF NOT EXISTS holding_links (
+    source_id INTEGER NOT NULL REFERENCES public_holdings(artifact_id),
+    target_id INTEGER NOT NULL REFERENCES public_holdings(artifact_id),
+    kind TEXT NOT NULL CHECK (kind IN ('version_candidate', 'derived_from', 'same_meme', 'related_to')),
+    author_id INTEGER NOT NULL REFERENCES users(id),
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (source_id, target_id, author_id),
+    CHECK (source_id != target_id)
+);
 -- A suspended holding has no privileged uploader. A private work is readable
 -- only through its uploader's own, still-present collection entry.
 CREATE VIEW IF NOT EXISTS collection_access AS
@@ -114,12 +131,16 @@ def create_member(db: sqlite3.Connection, username: str, password: str, name: st
 
 
 def initialize(data: Path) -> None:
+    from world.holdings import backfill
+
     if (data / 'meme_vault.db').exists():
         raise ValueError('World 不能使用 Vault 的数据目录，请单独设置 WORLD_DATA_DIR。')
     data.mkdir(parents=True, exist_ok=True)
     (data / "media").mkdir(exist_ok=True)
     with closing(connect(data / "world.db")) as db, db:
         db.executescript(SCHEMA)
+        db.execute('BEGIN IMMEDIATE')
+        backfill(db, data / 'media')
         for username, name, museum, env, default in (
             ("curator", "策展人", "第一间画廊", "WORLD_CURATOR_PASSWORD", "gallery-a"),
             ("visitor", "访客", "访客的展馆", "WORLD_VISITOR_PASSWORD", "gallery-b"),

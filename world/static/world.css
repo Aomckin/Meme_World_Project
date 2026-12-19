@@ -95,8 +95,12 @@ input, textarea, select { min-width: 0; width: 100%; color: var(--ink); padding:
 textarea { resize: vertical; }
 input[type=file] { padding: .4rem; }
 .upload-panel { padding: 22px; margin-bottom: 26px; }
-.upload-panel form { margin: 13px 0 7px; display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1.3fr) auto; align-items: end; gap: 15px; }
-.upload-panel form label { min-width: 0; }
+.upload-panel .choose-image { margin: 13px 0 7px; display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1.3fr) auto; align-items: end; gap: 15px; }
+.upload-panel .choose-image label { display: grid; gap: 7px; min-width: 0; }
+#private-shelf { margin-bottom: 32px; }
+#storage-warning { color: var(--red); }
+#collection-result:not(:empty), #storage-warning:not(:empty) { margin-top: 10px; font-weight: 600; }
+#local-list summary { cursor: pointer; }
 .collection-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 290px), 1fr)); gap: 20px; }
 .collection-grid > .empty { grid-column: 1 / -1; }
 .entry-media { display: grid; place-items: center; min-height: 170px; background: #e8decb; height: 214px; padding: 14px; }
@@ -206,8 +210,8 @@ input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--green); }
   .nav { gap: 21px; width: calc(100% - 37px); }
   .nav nav { gap: 14px; }
   .gallery-wall { grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr)); }
-  .upload-panel form { grid-template-columns: 1fr 1fr; }
-  .upload-panel form button { justify-self: start; }
+  .upload-panel .choose-image { grid-template-columns: 1fr 1fr; }
+  .upload-panel .choose-image button { justify-self: start; }
 }
 @media (max-width: 590px) {
   .wrap { width: calc(100% - 32px); }
@@ -222,7 +226,7 @@ input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--green); }
   .cover { min-height: 170px; }
   .cover img { max-height: 225px; }
   .page-heading { align-items: flex-start; flex-direction: column; }
-  .upload-panel form { grid-template-columns: 1fr; }
+  .upload-panel .choose-image { grid-template-columns: 1fr; }
   .studio-exhibit { grid-template-columns: 1fr; gap: 11px; }
   .studio-thumb { max-height: 85px; }
   .exhibit-fields { grid-template-columns: 1fr; }

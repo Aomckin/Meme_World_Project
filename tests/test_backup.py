@@ -73,12 +73,22 @@ def test_backup_restore_and_restart(source, tmp_path, monkeypatch):
     assert not (tmp_path / "unused").exists()
 
 
-@pytest.mark.parametrize('prior_version', ['legacy', 'v0.0.3', 'holdings'])
+@pytest.mark.parametrize('prior_version', ['legacy', 'v0.0.3', 'holdings', 'fingerprints'])
 def test_snapshot_preserves_publication_authority(source, tmp_path, prior_version):
     from world.app import create_app
+    from world.related import preview
+
+    indexed = prior_version in ('holdings', 'fingerprints')
+    digest = hashlib.sha256((source / 'media' / f'{KEY}.media').read_bytes()).hexdigest()
+    thumbnail = preview(source / 'media' / f'{KEY}.png')
     with closing(sqlite3.connect(source / 'world.db')) as db, db:
-        if prior_version == 'holdings':
+        if prior_version != 'fingerprints':
+            db.execute('DROP TABLE holding_links')
+            db.execute('DROP TABLE public_fingerprints')
+        if indexed:
             db.execute('INSERT INTO public_holdings(artifact_id) VALUES (1)')
+            if prior_version == 'fingerprints':
+                db.execute('INSERT INTO public_fingerprints VALUES (1, ?, ?)', (digest, thumbnail))
         else:
             db.execute('DROP VIEW collection_access')
             db.execute('DROP TABLE public_holdings')
@@ -90,9 +100,13 @@ def test_snapshot_preserves_publication_authority(source, tmp_path, prior_versio
     for _ in range(2):
         with TestClient(create_app(restored), base_url='http://127.0.0.1') as client:
             item = client.get('/api/artifacts/1').json()
-            assert item['is_public'] and bool(item['is_holding']) == (prior_version == 'holdings')
-            assert len(client.get('/api/holdings').json()['items']) == int(prior_version == 'holdings')
+            assert item['is_public'] and bool(item['is_holding']) == indexed
+            assert len(client.get('/api/holdings').json()['items']) == int(indexed)
             assert client.get('/media/1/original').status_code == 200
+            with closing(sqlite3.connect(restored / 'world.db')) as db:
+                rows = db.execute('SELECT artifact_id, sha256, preview FROM public_fingerprints').fetchall()
+                assert rows == ([(1, digest, thumbnail)] if indexed else [])
+                assert db.execute('SELECT * FROM holding_links').fetchall() == []
 
 
 def test_snapshot_includes_committed_wal_and_clears_sessions_again_on_restore(source, tmp_path):

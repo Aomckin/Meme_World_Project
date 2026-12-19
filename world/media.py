@@ -26,9 +26,13 @@ class StoredMedia:
     byte_size: int
 
 
-def save_image(root: Path, content: bytes) -> StoredMedia:
+def check_size(content: bytes) -> None:
     if not content or len(content) > MAX_BYTES:
         raise MediaError("请选择不超过 8 MiB 的图片。")
+
+
+def save_image(root: Path, content: bytes) -> StoredMedia:
+    check_size(content)
     try:
         with Image.open(io.BytesIO(content)) as source:
             kind = source.format

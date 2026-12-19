@@ -3,24 +3,62 @@
 {% block content %}
 <div class="wrap management">
   <header class="page-heading">
-    <div><p class="eyebrow">{{ user.museum }}</p><h1>我的收藏</h1><p>上传作品，记录只属于你的标签和描述。</p></div>
+    <div><p class="eyebrow">{{ user.museum }}</p><h1>我的收藏</h1><p>本机私藏只留在浏览器。账号收藏保存在服务端，可用于布展。</p></div>
     <a href="/studio" class="button">前往策展室 <span aria-hidden="true">→</span></a>
   </header>
-  <section class="panel upload-panel" aria-labelledby="upload-title">
-    <h2 id="upload-title">上传藏品</h2>
-    <form method="post" action="/collection/upload" enctype="multipart/form-data">
-      <label>藏品名称<input name="title" maxlength="120" required></label>
-      <label>图片文件<input name="image" type="file" accept="image/png,image/jpeg,image/gif" required></label>
+  <section id="collection-tools" class="panel upload-panel" aria-labelledby="upload-title" data-account="{{ request.state.local_scope }}">
+    <h2 id="upload-title">添加藏品</h2>
+    {# Deliberately outside a form: pressing Enter or missing JS must never upload. #}
+    <div class="choose-image">
+      <label>藏品名称<input id="new-title" maxlength="120" autocomplete="off" required></label>
+      <label>图片文件<input id="new-image" type="file" accept="image/png,image/jpeg,image/gif" required></label>
       <div class="actions">
-        <button type="submit" class="button" name="destination" value="private">上传到私人收藏</button>
-        <button type="submit" class="button primary" name="destination" value="public">贡献给公共馆藏</button>
+        <button type="button" class="button" id="keep-local" disabled>仅存本机</button>
+        <button type="button" class="button primary" id="donate" disabled>贡献给公共馆藏</button>
       </div>
-    </form>
-    <p class="muted">私人藏品仅本人可见。贡献给<a href="/holdings">公共馆藏</a>后，作品及贡献者昵称公开，其他人可收藏、下载和展出。馆藏由服务端管理，个人不能自行撤回贡献。请仅贡献有权公开的原图。</p>
-    <p class="muted">PNG、JPEG 或 GIF，单张最多 8 MiB，每个账号累计最多上传 {{ quota }} 件。</p>
+    </div>
+    <p class="muted">仅存本机不上传。贡献将上传并公开标题、原图和贡献者昵称，由服务端管理，个人不能撤回。已有相同原件则直接收藏，不重复入藏。</p>
+    <p class="muted">PNG、JPEG 或 GIF，单件最多 8 MiB。每个账号累计限 {{ quota }} 件新上传；本机缓存不占此额度。</p>
+    <noscript>请启用 JavaScript 后再添加藏品。未启用时不会上传文件。</noscript>
+    <p id="storage-warning" role="alert"></p>
+    <p id="collection-result" role="status">{% if request.query_params.get('matched') == '1' %}公共馆藏已有这份原件，已加入你的收藏。原有标题、署名和私人记录不变。{% endif %}</p>
   </section>
+  <section id="private-shelf" aria-labelledby="local-heading">
+    <h2 id="local-heading">本机私藏</h2>
+    <p class="muted">只保存在当前浏览器和站点，不同步、不进服务端备份和策展室。清除站点数据会丢失缓存，请另存原件。共用电脑请使用独立浏览器配置。</p>
+    <div class="actions search-line">
+      <input id="local-query" type="search" autocomplete="off" aria-label="搜索本机私藏" placeholder="只在本机搜索标题、标签或描述" maxlength="120">
+      <span class="muted" id="local-count"></span>
+    </div>
+    <div id="local-list" class="collection-grid"></div>
+  </section>
+  <template id="local-card">
+    <article class="panel entry">
+      <div class="entry-media"><img alt="" loading="lazy"></div>
+      <div class="entry-body">
+        <div class="entry-heading"><h2></h2><span class="status">仅本机</span></div>
+        <div class="form-stack">
+          <label>本机标签<input class="tags" autocomplete="off" maxlength="120"></label>
+          <label>本机描述<textarea class="note" autocomplete="off" maxlength="500" rows="2"></textarea></label>
+          <button type="button" class="button small save">保存本机记录</button>
+        </div>
+        <div class="actions entry-actions">
+          <a class="button small" download>另存原图</a>
+          <button type="button" class="text-button danger remove">移除本机私藏</button>
+        </div>
+        <details class="entry-actions">
+          <summary>贡献此原件</summary>
+          <p class="muted">只上传原图和标题，不发送本机标签与描述。原图可能含拍摄位置等元数据。贡献后不能自行撤回，本机副本保留。</p>
+          <button type="button" class="button small publish">确认贡献</button>
+        </details>
+        <p class="muted" role="status"></p>
+      </div>
+    </article>
+  </template>
+  <script type="module" src="/static/collection.js"></script>
+  <h2>账号收藏</h2>
   <form class="actions search-line" method="get" action="/collection">
-    <input type="search" aria-label="搜索我的收藏" placeholder="搜索标题、私人标签或描述" name="q" maxlength="120" value="{{ q }}">
+    <input type="search" aria-label="搜索我的收藏" placeholder="在服务器搜索账号收藏" name="q" maxlength="120" value="{{ q }}">
     <button class="button primary">搜索</button>{% if q %}<a class="arrow-link" href="/collection">清除</a>{% endif %}
     <span class="muted">{{ entries|length }} 件</span>
   </form>
@@ -35,7 +73,7 @@
       <p class="entry-media unavailable">{{ '公共馆藏已下架' if entry.is_holding else '藏品已撤回公开' }}</p>
       {% endif %}
       <div class="entry-body">
-        <div class="entry-heading"><h2>{{ entry.title or '藏品不可用' }}</h2><span class="status">{% if entry.is_holding %}公共馆藏{% elif entry.is_public %}旧版公开{% elif entry.can_read %}私人藏品{% else %}已撤回{% endif %}</span></div>
+        <div class="entry-heading"><h2>{{ entry.title or '藏品不可用' }}</h2><span class="status">{% if entry.is_holding %}公共馆藏{% elif entry.is_public %}旧版公开{% elif entry.can_read %}旧版私藏 · 服务端{% else %}已撤回{% endif %}</span></div>
         <form method="post" action="/collection/{{ entry.id }}/details" class="form-stack">
           <label>私人标签<input name="tags" value="{{ entry.tags }}" maxlength="120"></label>
           <label>私人描述<textarea name="note" maxlength="500" rows="2">{{ entry.note }}</textarea></label>
@@ -45,7 +83,7 @@
           {% if entry.is_uploader and not entry.is_holding %}
           <details>
             <summary>转为公共馆藏</summary>
-            <p class="muted">将公开作品、原图和贡献者昵称，交由服务端管理。贡献后无法自行撤回，私人标签和描述不会公开。</p>
+            <p class="muted">贡献后原图和昵称公开，个人不能撤回。若已有同一原件，只新增账号收藏，保留本条旧记录和展项；私人标签和描述不公开。</p>
             <form method="post" action="/collection/{{ entry.id }}/contribute">
               <input type="hidden" name="artifact_id" value="{{ entry.artifact_id }}">
               <button class="button small" name="confirm" value="contribute">确认贡献</button>
@@ -64,7 +102,7 @@
       </div>
     </article>
     {% else %}
-    <p class="empty">{% if q %}没有匹配的收藏，试试其他标题或标签。{% else %}你的收藏还是空的。上传第一件作品，或去公开展览收藏一件展品。{% endif %}</p>
+    <p class="empty">{% if q %}没有匹配的收藏，试试其他标题或标签。{% else %}还没有账号收藏。可前往<a href="/holdings">公共馆藏</a>挑选作品。{% endif %}</p>
     {% endfor %}
   </section>
 </div>

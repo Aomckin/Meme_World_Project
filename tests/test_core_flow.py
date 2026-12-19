@@ -9,7 +9,7 @@ from PIL import Image
 from world.app import COOKIE, create_app
 from world.db import connect
 from world.holdings import main as manage_holding
-from world.media import MAX_BYTES
+from world.media import MAX_BYTES, save_image
 
 
 def login(client: TestClient, account="curator", password="gallery-a"):
@@ -34,18 +34,33 @@ def image_bytes(kind, *, size=(81, 46), frames=1):
     return stream.getvalue()
 
 
-def upload(client, title, *, kind="PNG", content=None, destination=None):
-    data = image_bytes(kind) if content is None else content
+def post_upload(client, title, content, destination='public', **kwargs):
     fields = {'title': title}
     if destination:
         fields['destination'] = destination
-    response = client.post(
-        "/collection/upload",
-        data=fields,
-        files={"image": ("test.jpg", data, "image/jpeg")},
-    )
+    return client.post('/collection/upload', data=fields,
+                       files={'image': ('test.jpg', content, 'image/jpeg')}, **kwargs)
+
+
+def upload(client, title, *, content=None, destination='public'):
+    response = post_upload(client, title, content or image_bytes('PNG'), destination)
     assert response.status_code == 303, response.text
-    return client.get("/api/collection").json()[0]
+    entry_id = int(response.headers['location'].split('#entry-')[1])
+    return next(row for row in client.get('/api/collection').json() if row['id'] == entry_id)
+
+
+def legacy_entry(data, title, *, username='curator', content=None, public=False):
+    # Only historical databases can contain unconfirmed works on the server.
+    stored = save_image(data / 'media', content or image_bytes('PNG'))
+    with closing(connect(data / 'world.db')) as db, db:
+        uid = db.execute('SELECT id FROM users WHERE username=?', (username,)).fetchone()[0]
+        asset = db.execute('INSERT INTO assets VALUES (NULL, ?, ?, ?, ?, ?)',
+                           (stored.key, stored.media_type, stored.width, stored.height, stored.byte_size)).lastrowid
+        artifact = db.execute('INSERT INTO artifacts VALUES (NULL, ?, ?, ?, ?)',
+                              (uid, asset, title, public)).lastrowid
+        entry = db.execute('INSERT INTO collection_entries(user_id,artifact_id) VALUES (?,?)',
+                           (uid, artifact)).lastrowid
+        return dict(db.execute('SELECT * FROM collection_access WHERE id=?', (entry,)).fetchone())
 
 
 def contribute(client, entry):
@@ -86,10 +101,10 @@ def clients(tmp_path, monkeypatch):
 
 
 def test_gallery_roundtrip_and_independent_collection(clients):
-    a, b, _ = clients
-    first = upload(a, "第一件")
-    second = upload(a, "第二件", kind="JPEG")
-    third = upload(a, "第三件", kind="GIF", content=image_bytes("GIF", frames=2))
+    a, b, data = clients
+    first = legacy_entry(data, '第一件')
+    second = legacy_entry(data, '第二件', content=image_bytes('JPEG'))
+    third = legacy_entry(data, '第三件', content=image_bytes('GIF', frames=2))
     assert len(a.get("/api/collection").json()) == 3
     assert b.get("/api/collection").json() == []
 
@@ -146,7 +161,7 @@ def test_gallery_roundtrip_and_independent_collection(clients):
 
 def test_immersive_walk_uses_exhibition_permissions(clients):
     a, b, data = clients
-    entry = upload(a, '秘密展品')
+    entry = legacy_entry(data, '秘密展品')
     show_id = create_show(a)
     studio = f'/studio/exhibitions/{show_id}'
     walk = f'/exhibitions/{show_id}/walk'
@@ -175,8 +190,8 @@ def test_immersive_walk_uses_exhibition_permissions(clients):
 
 
 def test_private_reads_and_mutations_are_scoped_to_authenticated_user(clients):
-    a, b, _ = clients
-    entry = upload(a, "私密藏品")
+    a, b, data = clients
+    entry = legacy_entry(data, '私密藏品')
     artifact = entry["artifact_id"]
     show_id = create_show(a, "私人展览")
     edit = f"/studio/exhibitions/{show_id}"
@@ -201,7 +216,7 @@ def test_private_reads_and_mutations_are_scoped_to_authenticated_user(clients):
 
 def test_artifact_revocation_blocks_old_routes_without_deleting_other_entry(clients):
     a, b, data = clients
-    entry = upload(a, "可撤回藏品")
+    entry = legacy_entry(data, '可撤回藏品')
     artifact = entry["artifact_id"]
     show_id = create_show(a)
     edit = f"/studio/exhibitions/{show_id}"
@@ -226,8 +241,8 @@ def test_artifact_revocation_blocks_old_routes_without_deleting_other_entry(clie
 
 def test_private_search_batch_hanging_and_original_download(clients):
     a, b, data = clients
-    x, y = upload(a, 'CON'), upload(a, '月亮')
-    foreign = upload(b, '别的展馆')
+    x, y = legacy_entry(data, 'CON'), legacy_entry(data, '月亮')
+    foreign = legacy_entry(data, '别的展馆', username='visitor')
     a.post(f"/collection/{x['id']}/details", data={'tags':'Night', 'note':'私人%标记'})
     for query in ('night', '%', '月亮'):
         assert len(a.get('/api/collection', params={'q':query}).json()) == 1
@@ -319,7 +334,7 @@ def test_server_suspension_disables_all_access_including_contributor(clients):
 def test_private_cannot_spread_without_explicit_contribution(clients):
     a, b, data = clients
     public = upload(a, '同文件公开版', destination='public')
-    private = upload(a, '同文件私人版', destination='private')
+    private = legacy_entry(data, '同文件私人版')
     artifact = private['artifact_id']
     assert not private['is_public'] and not private['is_holding']
     path = f"/collection/{private['id']}"
@@ -340,7 +355,7 @@ def test_private_cannot_spread_without_explicit_contribution(clients):
     assert a.get(f'/media/{artifact}/download').status_code == 200
     assert a.post(path+'/remove').status_code == 303
     assert a.get(f'/media/{artifact}/original').status_code == 404
-    replacement = upload(a, '新的私人作品')
+    replacement = legacy_entry(data, '新的私人作品')
     assert replacement['id'] == private['id']
     assert contribute(a, private).status_code == 409
     assert not a.get('/api/collection').json()[0]['is_public']
@@ -348,11 +363,10 @@ def test_private_cannot_spread_without_explicit_contribution(clients):
 
 def test_public_catalog_paginates_without_legacy_private_or_suspended_items(clients):
     a, b, data = clients
-    expected = [upload(a, f'公开作品 {i}', destination='public')['artifact_id'] for i in range(30)]
-    for i in range(2):
-        expected.append(upload(b, f'访客作品 {i}', destination='public')['artifact_id'])
-    seed_legacy_publication(data, upload(b, '仅授权过展示'))
-    upload(b, '仅自己可见', destination='private')
+    expected = [upload(a if i < 30 else b, f'公开作品 {i}', content=image_bytes('PNG', size=(80+i,46)))['artifact_id']
+                for i in range(32)]
+    legacy_entry(data, '仅授权过展示', username='visitor', public=True)
+    legacy_entry(data, '仅自己可见', username='visitor')
     manage_holding(['suspend', str(data), str(expected.pop(1))])
     assert a.post('/logout', data={'confirm':'yes'}).status_code == 303
     first = a.get('/api/holdings').json()
@@ -363,9 +377,113 @@ def test_public_catalog_paginates_without_legacy_private_or_suspended_items(clie
     assert a.get('/api/holdings?before=-1').status_code == 422
 
 
+def test_nonpublic_upload_and_switched_account_never_create_assets(clients):
+    a, b, data = clients
+    other = b.get('/api/collection/account').json()['scope']
+    assert other != a.get('/api/collection/account').json()['scope']
+    for destination in (None, 'private', 'other'):
+        assert post_upload(a, '仅本机', image_bytes('PNG'), destination).status_code == 422
+    assert post_upload(a, '错账号', image_bytes('PNG'), headers={'X-World-Account':other}).status_code == 409
+    assert not list((data / 'media').iterdir())
+    assert not a.get('/api/collection').json()
+    assert not b.get('/api/holdings').json()['items']
+
+
+def test_concurrent_identical_contributions_create_only_one_holding(clients):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    a, b, data = clients
+    ready = Barrier(2)
+    content = image_bytes('PNG')
+
+    def submit(client, title):
+        ready.wait(timeout=5)
+        return post_upload(client, title, content)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first = pool.submit(submit, a, '一号题名')
+        second = pool.submit(submit, b, '二号题名')
+        responses = [first.result(), second.result()]
+    assert all(response.status_code == 303 for response in responses)
+    assert sum('matched=1' in response.headers['location'] for response in responses) == 1
+    left, right = [client.get('/api/collection').json()[0] for client in (a, b)]
+    assert left['artifact_id'] == right['artifact_id'] and left['title'] == right['title']
+    assert left['is_uploader'] != right['is_uploader']
+    assert len(list((data / 'media').iterdir())) == 2
+
+
+def test_duplicate_reuses_public_work_preserves_notes_and_respects_suspension(clients):
+    a, b, data = clients
+    content = image_bytes('GIF', frames=3)
+    first = upload(a, '第一份', content=content)
+    other = upload(b, '改名副本', content=content)
+    artifact = first['artifact_id']
+    assert other['artifact_id'] == artifact and other['title'] == '第一份' and not other['is_uploader']
+    b.post(f"/collection/{other['id']}/details", data={'note':'留给自己'})
+    assert upload(b, '再试一次', content=content)['note'] == '留给自己'
+    assert a.get('/api/collection').json()[0]['note'] == ''
+    assert len(list((data / 'media').iterdir())) == 2
+    with closing(connect(data / 'world.db')) as db:
+        for table in ('public_holdings', 'public_fingerprints', 'assets', 'artifacts'):
+            assert db.execute(f'SELECT COUNT(*) FROM {table}').fetchone()[0] == 1
+    manage_holding(['suspend', str(data), str(artifact)])
+    for client in (a, b):
+        denied = post_upload(client, '换标题重传', content)
+        assert denied.status_code == 409 and '第一份' not in denied.text
+    assert not b.get('/api/holdings').json()['items']
+    assert len(list((data / 'media').iterdir())) == 2
+
+
+def test_legacy_private_excluded_until_explicit_contribution(clients):
+    a, b, data = clients
+    old = legacy_entry(data, '旧私人记录')
+    legacy_entry(data, '旧版可撤回', public=True)
+    a.post(f"/collection/{old['id']}/details", data={'tags':'仅私人'})
+    new = upload(b, '独立公开版')
+    assert new['artifact_id'] != old['artifact_id'] and new['is_uploader']
+    response = contribute(a, old)
+    assert 'matched=1' in response.headers['location']
+    entries = a.get('/api/collection').json()
+    assert len(entries) == 3 and entries[0]['artifact_id'] == new['artifact_id']
+    assert not entries[0]['tags'] and entries[-1]['tags'] == '仅私人'
+    assert b.get(f"/api/artifacts/{old['artifact_id']}").status_code == 404
+    assert len(b.get('/api/holdings').json()['items']) == 1
+
+
+def test_similar_images_are_only_suggestions_and_links_are_attributed(clients):
+    a, b, data = clients
+    original = upload(a, '独立原图')['artifact_id']
+    variant = upload(b, '另一清晰度', content=image_bytes('JPEG', size=(162, 92)))['artifact_id']
+    old = legacy_entry(data, '旧版图', public=True)['artifact_id']
+    assert variant != original
+    url = f'/artifacts/{variant}'
+    initial = a.get(url).text
+    assert '画面相近' in initial and '独立原图' in initial and '旧版图' not in initial
+    assert '还没有人标注' in initial
+    link = url + '/links'
+    assert b.post(link, data={'target_id':variant, 'kind':'derived_from'}).status_code == 422
+    assert b.post(link, data={'target_id':old, 'kind':'derived_from'}).status_code == 404
+    assert b.post(link, data={'target_id':original, 'kind':'unknown'}).status_code == 422
+    for kind in ('version_candidate', 'same_meme', 'related_to', 'derived_from'):
+        assert b.post(link, data={'target_id':original, 'kind':kind}).status_code == 303
+    source = a.get(f'/artifacts/{original}').text
+    assert '访客 标注' in source and '改编自' in source and '另一清晰度' in source
+    remove = link + f'/{original}/remove'
+    assert a.post(remove).status_code == 404
+    manage_holding(['suspend', str(data), str(original)])
+    hidden = b.get(url).text
+    assert '独立原图' not in hidden and '访客 标注' not in hidden and '画面相近' not in hidden
+    assert b.post(link, data={'target_id':original,'kind':'same_meme'}).status_code == 404
+    manage_holding(['restore', str(data), str(original)])
+    assert b.post(remove).status_code == 303
+    assert '还没有人标注' in a.get(url).text
+    assert len(a.get('/api/holdings').json()['items']) == 2
+
+
 def test_upload_validation_and_animated_original(clients):
     a, _, data = clients
-    bad = a.post("/collection/upload", data={"title": "假图"}, files={"image": ("file.png", b"not an image")})
+    bad = post_upload(a, '假图', b'not an image')
     assert bad.status_code == 422
     too_large = a.post("/collection/upload", data={"title": "超限"}, files={"image": ("huge.png", b"x" * (MAX_BYTES + 128 * 1024))})
     assert too_large.status_code == 413
@@ -382,7 +500,8 @@ def test_upload_quota(clients, monkeypatch):
     a, _, data = clients
     monkeypatch.setattr("world.app.MAX_UPLOADS", 1)
     upload(a, "有额度")
-    second = a.post("/collection/upload", data={"title": "无额度"}, files={"image": ("file.png", image_bytes("PNG"))})
+    assert 'matched=1' in post_upload(a, '命中不占额度', image_bytes('PNG')).headers['location']
+    second = post_upload(a, '无额度', image_bytes('JPEG'))
     assert second.status_code == 409
     assert len(list((data / "media").iterdir())) == 2
 
@@ -409,7 +528,6 @@ def test_cross_origin_logout_and_restart(clients):
 def test_visitor_can_sign_in_from_a_public_artifact(clients):
     a, b, _ = clients
     entry = upload(a, "访客入口")
-    assert contribute(a, entry).status_code == 303
     item_url = f"/artifacts/{entry['artifact_id']}"
     assert b.post("/logout", data={"confirm": "yes"}).status_code == 303
     page = b.get(item_url)

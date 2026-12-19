@@ -64,11 +64,92 @@ def main():
         assert a.request.get(URL + "/api/collection").json() == [], "请对空的 World 演示数据目录运行"
         assert b.request.get(URL + "/api/collection").json() == []
 
+        a.set_default_timeout(9000)
+        b.set_default_timeout(9000)
+        local = a.locator('#local-list .entry')
+        expect(a.locator('#keep-local')).to_be_enabled()
+        traffic = []
+        def record(request):
+            if request.url.startswith(('http:', 'https:')):
+                traffic.append(request.url)
+        a.on('request', record)
+        a.get_by_label('藏品名称').fill('取消公开的图片')
+        a.get_by_label('图片文件').set_input_files(art[0])
+        a.once('dialog', lambda d: d.dismiss())
+        a.get_by_role('button', name='贡献给公共馆藏').click()
+        expect(a.locator('#donate')).to_be_enabled()
+        a_context.set_offline(True)
         for (title, _, _, _), original in zip(WORKS, art, strict=True):
-            a.get_by_label("藏品名称").fill(title)
-            a.get_by_label("图片文件").set_input_files(original)
-            a.get_by_role("button", name="上传到私人收藏").click()
-            expect(a.get_by_role("heading", name=title, exact=True)).to_be_visible()
+            a.get_by_label('藏品名称').fill(title)
+            a.get_by_label('图片文件').set_input_files(original)
+            a.get_by_label('藏品名称').press('Enter')
+            a.get_by_role('button', name='仅存本机').click()
+            expect(local.filter(has_text=title)).to_be_visible()
+        cached = local.filter(has_text=WORKS[0][0])
+        cached.get_by_label('本机标签').fill('仅本机搜索')
+        cached.get_by_label('本机描述').fill('不随文件发送')
+        cached.get_by_role('button', name='保存本机记录').click()
+        expect(cached.get_by_role('status')).to_contain_text('已保存')
+        a.get_by_label('搜索本机私藏').fill('仅本机搜索')
+        expect(a.locator('#local-list .entry:visible')).to_have_count(1)
+        assert cached.locator('img').get_attribute('src').startswith('blob:')
+        cached.locator('img').evaluate('img => img.decode()')
+        with a.expect_download() as saved:
+            cached.get_by_role('link', name='另存原图').click()
+        assert saved.value.path().read_bytes() == art[0].read_bytes()
+        a.get_by_label('搜索本机私藏').fill('')
+        a.once('dialog', lambda d: d.accept())
+        local.first.get_by_role('button', name='移除本机私藏').click()
+        expect(local).to_have_count(2)
+        assert traffic == [], traffic
+        a.remove_listener('request', record)
+        a_context.set_offline(False)
+        a.reload()
+        expect(cached.get_by_label('本机描述')).to_have_value('不随文件发送')
+        expect(local).to_have_count(2)
+        assert not a.request.get(URL + '/api/collection').json()
+        assert not b.request.get(URL + '/api/holdings').json()['items']
+        for kind in ('original', 'thumbnail', 'download'):
+            assert b.request.get(URL + '/media/1/' + kind).status == 404
+        # The same browser profile, but another account, must not show these cards.
+        old_tab = a_context.new_page()
+        goto(old_tab, '/collection')
+        expect(old_tab.locator('#local-list .entry')).to_have_count(2)
+        a.get_by_role('button', name='退出').click()
+        expect(old_tab.get_by_role('button', name='登录', exact=True)).to_be_visible()
+        expect(old_tab.locator('#local-list .entry')).to_have_count(0)
+        old_tab.close()
+        enter(a, 'visitor', os.getenv('WORLD_VISITOR_PASSWORD', 'gallery-b'))
+        expect(a.locator('#local-count')).to_have_text('0 件')
+        enter(a, 'curator', os.getenv('WORLD_CURATOR_PASSWORD', 'gallery-a'))
+        expect(local).to_have_count(2)
+        for title, *_ in WORKS[:2]:
+            card = local.filter(has_text=title)
+            card.get_by_text('贡献此原件', exact=True).click()
+            # Chromium omits multipart file bodies from Playwright Request.post_data_buffer.
+            # Inspect the FormData at the fetch boundary without changing the real request.
+            a.evaluate('''() => {
+                const send = window.fetch;
+                window.fetch = function(url, options) {
+                  if (url === '/collection/upload') {
+                    const fields = Array.from(options.body.entries(), ([k, v]) => [k, v instanceof Blob ? v.name : v]);
+                    sessionStorage.setItem('observed-upload', JSON.stringify(fields));
+                  }
+                  return send.apply(this, arguments);
+                };
+            }''')
+            with a.expect_navigation():
+                card.get_by_role('button', name='确认贡献').click()
+            assert a.evaluate("JSON.parse(sessionStorage.getItem('observed-upload'))") == [
+                ['title', title], ['destination', 'public'], ['image', 'artwork']]
+            a.evaluate("sessionStorage.removeItem('observed-upload')")
+            expect(a.locator('[id^=entry-]').filter(has_text=title)).to_have_count(1)
+        expect(cached.get_by_label('本机标签')).to_have_value('仅本机搜索')
+        a.get_by_label('藏品名称').fill(WORKS[2][0])
+        a.get_by_label('图片文件').set_input_files(art[2])
+        a.once('dialog', lambda d: d.accept())
+        a.get_by_role('button', name='贡献给公共馆藏').click()
+        expect(a.locator('[id^=entry-]')).to_have_count(3)
         a.reload()
         uploaded = {row["title"]: row for row in a.request.get(URL + "/api/collection").json()}
         assert len(uploaded) == 3
@@ -78,8 +159,8 @@ def main():
         lunar_entry.get_by_label("私人标签").fill("夜猫子")
         lunar_entry.get_by_role("button", name="保存私人记录").click()
         private_media = f"/media/{lunar['artifact_id']}"
-        for kind in ("original", "thumbnail"):
-            assert b.request.get(URL + private_media + "/" + kind).status == 404
+        for kind in ('original', 'thumbnail'):
+            assert b.request.get(URL + private_media + '/' + kind).ok
 
         a.get_by_role("link", name="策展室", exact=True).click()
         a.get_by_label("展览名称").fill(TITLE)
@@ -114,16 +195,6 @@ def main():
         assert b.request.get(URL + show + '/walk?preview=true').status == 404
         assert b.request.get(URL + show + '/walk').status == 404
 
-        goto(a, editor)
-        with a.expect_navigation() as attempt:
-            a.get_by_role("button", name="公开展览", exact=True).click()
-        assert attempt.value.status == 409
-        expect(a.get_by_role("alert")).to_contain_text("月球便利店")
-        goto(a, "/collection")
-        for row in uploaded.values():
-            card = a.locator(f"#entry-{row['id']}")
-            card.get_by_text('转为公共馆藏', exact=True).click()
-            card.get_by_role('button', name='确认贡献', exact=True).click()
         goto(b, '/holdings')
         expect(b.locator('.entry')).to_have_count(3)
         assert '夜猫子' not in b.content() and '只属于策展人' not in b.content()
@@ -185,17 +256,24 @@ def main():
         a.get_by_role("button", name="公开展览", exact=True).click()
         goto(a, "/collection")
         expect(a.locator(f"#entry-{lunar['id']} summary")).to_have_count(0)
-        # Publish directly, then leave the work in the public catalogue without a collector.
-        a.get_by_label('藏品名称', exact=True).fill('独立公共馆藏')
-        a.get_by_label('图片文件').set_input_files(art[0])
-        a.get_by_role('button', name='贡献给公共馆藏', exact=True).click()
-        donated = a.locator('.entry').filter(has_text='独立公共馆藏')
-        donated.get_by_role('button', name='移除收藏').click()
-        expect(donated).to_have_count(0)
-        goto(b, '/holdings')
-        b.get_by_role('link', name='查看藏品：独立公共馆藏').click()
-        b.get_by_role('button', name='加入我的收藏').click()
-        expect(b.get_by_role('link', name='已收藏 · 查看我的收藏')).to_be_visible()
+        # A renamed byte-for-byte duplicate becomes B's independent entry without a new holding.
+        goto(b, '/collection')
+        b.get_by_label('藏品名称', exact=True).fill('换个名字')
+        b.get_by_label('图片文件').set_input_files(art[1])
+        b.once('dialog', lambda d: d.accept())
+        b.get_by_role('button', name='贡献给公共馆藏', exact=True).click()
+        expect(b.locator('#collection-result')).to_contain_text('已有这份原件')
+        expect(b.locator('[id^=entry-]')).to_have_count(2)
+        assert len(b.request.get(URL + '/api/holdings').json()['items']) == 3
+        assert '换个名字' not in b.content()
+        goto(b, f"/artifacts/{uploaded[WORKS[1][0]]['artifact_id']}")
+        b.get_by_text('标注与另一件馆藏的关系', exact=True).click()
+        b.get_by_label('目标公共馆藏编号').fill(str(lunar['artifact_id']))
+        b.get_by_label('这件作品与目标的关系').select_option('same_meme')
+        b.get_by_role('button', name='公开标注').click()
+        expect(b.get_by_role('button', name='撤回我的标注')).to_be_visible()
+        b.get_by_role('button', name='撤回我的标注').click()
+        expect(b.get_by_role('button', name='撤回我的标注')).to_have_count(0)
         assert b.request.get(URL + private_media + '/original').ok
 
         phone = browser.new_context(
@@ -223,8 +301,10 @@ def main():
         goto(a, '/collection')
         a.get_by_label('搜索我的收藏').fill('夜猫子')
         a.get_by_role('button', name='搜索').click()
-        expect(a.locator('.entry')).to_have_count(1)
+        expect(a.locator('[id^=entry-]')).to_have_count(1)
         a.set_viewport_size({'width':390, 'height':844})
+        expect(local).to_have_count(2)
+        assert a.evaluate('document.documentElement.scrollWidth === innerWidth')
         goto(a, '/studio')
         a.get_by_label('展览名称').fill('窄屏私人展览')
         a.get_by_label('策展序言').fill('多选布展演练')
