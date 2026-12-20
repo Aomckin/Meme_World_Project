@@ -1,3 +1,14 @@
+# v0.0.9 · 个人电脑托管与快速更新 · 2026-12-20
+
+[开馆与更新](../java/HOSTING.md) · [可选私网 HTTPS](../java/ACCESS.md) · [隔离内测馆演练](../java/verify-pilot.ps1)
+
+在 `87e266e` 基础上串行运行 `pwsh -NoProfile -File java/verify.ps1` 的 `-Recovery`、`-Browser`、`-Curation` 三种模式和 `pwsh -NoProfile -File java/verify-pilot.ps1`。**59 项 JUnit（重复只计一次）、4 项 Edge、两次 19 表独立恢复通过**。这是开发验证，非线上 P0 或维护者 v0.1 统一验收。
+
+- **启动与切版**：一次性目录中初始化馆员，第二次被拒；前台重启后，从另一个 PowerShell 进程后台启动。构建目录中的包不可用时仍能直接开馆；错误包和改变架构的候选版被拒，旧 PID 不变。配置错误的候选版启动失败后，旧程序重新开馆。另打带页面标记的版本，浏览器请求看到标记，回退后标记消失。逐次核实版本、日志、登录、待用邀请失效、下架媒体和处理人记录。
+- **资源和备份**：[限额与调度](../java/src/test/java/world/PilotOperationsTest.java)覆盖按来源、按账号、窗口到期、磁盘预留、媒体上限和按日补做；[存储测试](../java/src/test/java/world/GalleryTest.java)验证容量拒写不残留写入占位、同请求重试、复制校验、损坏拒绝和不覆盖。内测馆实跑日计划、手动备份及停馆备份，运行中备份后进程不变。将手动快照恢复到新副本，核对 19 表、1 对原图和缩略图、账号、下架决定及继续签发。演示身份模式另恢复 19 表、3 对媒体、两个受邀账号及草稿、举报、私有整理。
+- **访问**：[入口校验](../java/src/test/java/world/PilotAccessTest.java)与[回环 HTTPS Edge](../java/labs/browser/src/test/java/world/PilotHttpsTest.java)使用临时证书，未改系统信任。375 像素下匿名只见登录入口，馆藏和媒体返回 401；登录后 Cookie 为 Secure、HttpOnly，委托接口受限。实测发码、超额写入 429 和 `Retry-After`、注册后回到指定展馆、退出后重新要求登录。[本机内测 Edge](../java/labs/browser/src/test/java/world/PilotBrowserTest.java)复验登记、撤销、下架和回执；普通馆 240 件合成作品、私藏、漫游、模拟策展回归通过。
+- **范围**：复制逻辑使用临时目录验证，未选用或写入用户的第二块物理介质。只绑定本机，未做跨设备、真实证书信任或公网访问验收。未初始化实际内测馆，未设置开机任务，未使用真实试展、Vault 应用数据或模型。收尾时 8012、18012–18014、13317–13319 均无监听。
+
 # v0.0.9 第一步 · 独立内测馆 · 2026-12-20
 
 [操作步骤](../README.md#独立内测馆--自己当馆员) · [启动配置与旧包兼容](../java/README.md#独立内测馆) · [内测馆演练](../java/verify-pilot.ps1)

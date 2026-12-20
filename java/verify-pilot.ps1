@@ -77,8 +77,86 @@ try {
         $null = Post $address admin/invitations $null $who
         Write-Host 'PASS isolated restart: staff and resident retained, no demo users or pending invites'
     }
+    $hostRoot=[IO.Path]::GetFullPath("$dir/../.runtime/pilot")
+    $candidate=[IO.Path]::GetFullPath("$dir/target/world-pilot.jar")
+    $address='http://127.0.0.1:18014'
+    function Assert-Host {
+        $s=& $launch status
+        if ($s.Status -ne 'ready' -or !$s.Media -or !$s.Database -or !(Test-Path -LiteralPath $s.Log)) { throw 'Pilot not ready or not writing its log.' }
+        $s
+    }
+    try {
+        # The test-only working copy is not the published jar. Normal start must work even when builds fail.
+        [IO.File]::WriteAllText($candidate,'incomplete build')
+        [IO.File]::WriteAllText("$hostRoot/schedule.json",'{"time":"00:00"}')
+        & pwsh -NoProfile -File $launch start
+        if ($LASTEXITCODE) { throw 'Detached startup failed.' }
+        $deadline=[datetime]::UtcNow.AddSeconds(30)
+        while (!(Test-Path -LiteralPath "$hostRoot/backup.json")) {
+            if ([datetime]::UtcNow -gt $deadline) { throw 'Daily snapshot did not run.' }
+            Start-Sleep -Milliseconds 250
+        }
+        $initial=Assert-Host
+        if ($initial.Backup -ne 'ok') { throw 'Daily snapshot failed.' }
+        $daily="$hostRoot/backups/$($initial.File)"
+        $null=Check-Identities $address
+        $refused=$false
+        try { & $launch update } catch { if ($_.Exception.Message -notlike '候选版本*') { throw }; $refused=$true }
+        if (!$refused -or (Assert-Host).PID -ne $initial.PID) { throw 'Broken build interrupted the running gallery.' }
+        Write-Host 'PASS detached startup without build; verified daily backup; invalid build never stopped running release'
+        function Test-Candidate([string]$entry,[string]$extra) {
+            Copy-Item -LiteralPath "$dir/target/world-verify.jar" -Destination $candidate -Force
+            $resource="BOOT-INF/classes/$entry"
+            $file=[IO.Path]::GetFullPath("$dir/stage/$resource")
+            $null=[IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($file))
+            $zip=[IO.Compression.ZipFile]::OpenRead($candidate)
+            try { [IO.Compression.ZipFileExtensions]::ExtractToFile($zip.GetEntry($resource),$file,$true) }
+            finally { $zip.Dispose() }
+            [IO.File]::AppendAllText($file,"`n$extra`n")
+            & jar.exe --update --file $candidate -C "$dir/stage" $resource
+            if ($LASTEXITCODE) { throw 'Cannot build variant of the drill package.' }
+        }
+        Test-Candidate 'schema.sql' '-- drill: schema change requires explicit migration'
+        $refused=$false
+        try { & $launch update } catch { if ($_.Exception.Message -notlike '数据结构不同*') { throw }; $refused=$true }
+        if (!$refused -or (Assert-Host).PID -ne $initial.PID) { throw 'Unexpected automatic schema switch.' }
+        Test-Candidate 'application.properties' 'world.rate.write-limit=0'
+        $refused=$false
+        try { & $launch update } catch { if ($_.Exception.Message -notlike '进程提前退出*') { throw }; $refused=$true }
+        $fallback=Assert-Host
+        if (!$refused -or $fallback.Release -ne $initial.Release -or $fallback.PID -eq $initial.PID) { throw 'Failed cutover did not return to previous version.' }
+        $null=Check-Identities $address
+        Write-Host 'PASS changed schema refused before shutdown; invalid runtime automatically returned to prior release'
+        Test-Candidate 'static/index.html' '<!-- new-pilot-build -->'
+        & $launch update
+        $new=Assert-Host
+        if ($new.Release -eq $initial.Release -or $new.Previous -ne $initial.Release -or (Invoke-WebRequest $address -NoProxy).Content -notmatch 'new-pilot-build') { throw 'Expected a new build.' }
+        $null=Check-Identities $address
+        & $launch rollback
+        $old=Assert-Host
+        if ($old.Release -ne $initial.Release -or $old.Previous -ne $new.Release -or (Invoke-WebRequest $address -NoProxy).Content -match 'new-pilot-build') { throw 'Rollback did not restore prior assets.' }
+        $null=Check-Identities $address
+        $hot=& $launch backup
+        if ($hot -eq $daily -or !(Test-Path -LiteralPath $hot) -or !(Test-Path -LiteralPath $daily) -or (Assert-Host).PID -ne $old.PID) { throw 'Manual snapshot failed.' }
+        Write-Host 'PASS actual updated page and rollback; retained accounts and media permissions; manual backup resumed same process'
+    } finally { & $launch stop }
+    $cert=[IO.Path]::GetFullPath("$dir/drill.p12")
+    $env:WORLD_LAB_CERT=[Convert]::ToHexString([Security.Cryptography.RandomNumberGenerator]::GetBytes(20))
+    try {
+        & keytool.exe -genkeypair -alias pilot -dname CN=localhost -keyalg EC -groupname secp256r1 -validity 2 -ext SAN=IP:127.0.0.1 -storetype PKCS12 -keystore $cert -storepass:env WORLD_LAB_CERT
+        if ($LASTEXITCODE) { throw 'Could not prepare the isolated test certificate.' }
+        [IO.File]::WriteAllText("$hostRoot/limits.properties",'world.rate.write-limit=1')
+        & $launch start -Address 127.0.0.1 -Certificate $cert
+        $env:WORLD_LAB_REGISTRAR=$fixture.password
+        & $labMaven -ntp -B -f $labPom '-Dtest=PilotHttpsTest' test
+        if ($LASTEXITCODE) { throw 'HTTPS Edge test failed.' }
+    } finally {
+        $env:WORLD_LAB_CERT=$null
+        $env:WORLD_LAB_REGISTRAR=$null
+        & $launch stop
+    }
     & $archive backup -Pilot -Drill -File $package
-    & $archive restore -Name $copy -File $package -Drill
+    & $archive restore -Name $copy -File $hot -Drill
     & $archive open -Name $copy -Drill -OnReady {
         param($address)
         $who = Check-Identities $address

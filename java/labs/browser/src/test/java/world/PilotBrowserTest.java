@@ -17,12 +17,15 @@ class PilotBrowserTest {
             p.setDefaultTimeout(12000);
             p.navigate(SITE);
             p.waitForSelector("#gallery-mode[data-pilot=true]");
+            p.waitForFunction("!busy");
             assertFalse(p.content().contains("gallery-ops"));
             p.click("#session");
             assertFalse(p.isVisible("[data-demos]"));
             p.fill("#login-form [name=username]","keeper");
             p.fill("#login-form [name=password]",password);
             p.click("#login-form .primary");
+            p.waitForSelector("#manage-invites");
+            p.waitForFunction("!busy");
             p.click("#manage-invites");
             p.click("#issue-invite");
             p.waitForSelector("#pending-invites button");
@@ -47,6 +50,7 @@ class PilotBrowserTest {
             guest.navigate(SITE);
             guest.waitForSelector("#gallery-mode[data-pilot=true]");
             assertEquals(401,guest.request().get(INVITES).status());
+            guest.waitForFunction("!busy");
             guest.click("#session");
             guest.click("#login-form [data-join]");
             guest.fill("#login-form [name=username]","river");
@@ -58,6 +62,7 @@ class PilotBrowserTest {
             guest.fill("#login-form [name=invitation]",code);
             guest.click("#login-form .primary");
             guest.waitForSelector("#identity:text-is('river')");
+            guest.waitForFunction("!busy");
             assertFalse(guest.isVisible("#manage-invites"));
             assertEquals(403,guest.request().post(INVITES,RequestOptions.create().setHeader("X-World-Client","java-mvp")).status());
             p.click("#refresh-invites");

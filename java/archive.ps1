@@ -48,7 +48,12 @@ $owned = $false
 Push-Location $PSScriptRoot
 try {
     $jar = 'target/world-verify.jar'
-    if (!$Drill) {
+    if ($Pilot -and (Test-Path -LiteralPath "$root/releases.json" -PathType Leaf)) {
+        $current=([IO.File]::ReadAllText("$root/releases.json") | ConvertFrom-Json).current
+        if ($current.id -cnotmatch '^[a-f0-9]{32}$') { throw '无法识别内测馆发布版本。' }
+        $jar="$root/releases/$($current.id).jar"
+        if ((Get-FileHash -LiteralPath $jar).Hash -ne $current.hash) { throw '当前发布包校验失败。' }
+    } elseif (!$Drill) {
         & .\mvnw.cmd -ntp -q -DskipTests '-Dworld.jar.name=world-archive' package
         if ($LASTEXITCODE) { throw 'Maven package failed.' }
         $jar = 'target/world-archive.jar'

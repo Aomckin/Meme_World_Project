@@ -538,6 +538,30 @@ class GalleryTest {
         }
     }
 
+    @Test void capacityRefusalLeavesNoAttemptAndSameRequestCanBeRetried(@TempDir Path dir) throws Exception {
+        var small = new PrivateStore(dir.toString(),new MediaCapacity(image.length-1,1));
+        var limited = new Intake(db,tx,catalog,small,jobs);
+        var request=UUID.randomUUID();
+        assertThatThrownBy(()->limited.contribute("visitor",request,"空间不足",image)).isInstanceOfSatisfying(Problem.class,
+            p -> { assertThat(p.status).isEqualTo(507); assertThat(p.code).isEqualTo("MEDIA_CAPACITY"); });
+        assertThat(count("upload_attempt")).isZero();
+        assertThat(count("asset")).isZero();
+        assertThat(dir).isEmptyDirectory();
+        assertThat(intake.contribute("visitor",request,"空间不足",image).matched()).isFalse();
+    }
+
+    @Test void mirrorChecksContentsAndNeverOverwritesAPreviousCopy(@TempDir Path dir) throws Exception {
+        var dest=Files.createDirectory(dir.resolve("mirror"));
+        var source=dir.resolve("copy.mwworld");
+        archive(root,source);
+        PilotBackup.verifiedCopy(source,dest);
+        assertThat(Files.mismatch(source,dest.resolve(source.getFileName()))).isEqualTo(-1);
+        assertThatThrownBy(()->PilotBackup.verifiedCopy(source,dest)).isInstanceOf(java.nio.file.FileAlreadyExistsException.class);
+        var bad=Files.write(dir.resolve("bad.mwworld"),new byte[90]);
+        assertThatThrownBy(()->PilotBackup.verifiedCopy(bad,dest)).isInstanceOf(IOException.class);
+        try (var copies=Files.list(dest)) { assertThat(copies.toList()).containsExactly(dest.resolve("copy.mwworld")); }
+    }
+
     @Test void archiveRefusesMissingMismatchedAndIncompleteMedia(@TempDir Path dir) throws Exception {
         long id = intake.contribute("visitor",UUID.randomUUID(),"备份",image).artifactId();
         drain();

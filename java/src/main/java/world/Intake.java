@@ -43,7 +43,15 @@ class Intake {
         });
         if (!key.equals(attempt.key())) return replay(attempt, image.digest(), title);
 
-        store.put(key, content);
+        try {
+            store.put(key, content);
+        } catch (MediaCapacity.Refusal refused) {
+            // Preflight did not create a file. Other I/O failures still need the reaper.
+            db.update("""
+                DELETE FROM upload_attempt WHERE username=? AND request_id=? AND object_key=? AND state='WRITING'
+                """, user, request, key);
+            throw refused.problem;
+        }
         // Never delete on a commit exception: the server may already have committed.
         Receipt result = tx.execute(status -> publish(user, request, key, image, content.length));
         if (result == null) throw blocked(); // BLOCKED and cleanup were committed, not rolled back.

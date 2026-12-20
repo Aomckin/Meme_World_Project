@@ -21,6 +21,10 @@ final class WorldArchive {
 
     static void run(String[] args) {
         try {
+            if (args.length==2 && args[1].equals("schema")) {
+                System.out.println(schemaId());
+                return;
+            }
             boolean initialize = args[0].equals("init-registrar");
             require(args.length == 3 || (!initialize && args.length == 4), "Expected archive backup|check|restore FILE [instance] or init-registrar INSTANCE NAME");
             Path file = initialize ? null : Path.of(args[2]).toAbsolutePath().normalize();
@@ -88,7 +92,7 @@ final class WorldArchive {
 
     private static MessageDigest sha() throws NoSuchAlgorithmException { return MessageDigest.getInstance("SHA-256"); }
 
-    private static String schemaId() throws Exception {
+    static String schemaId() throws Exception {
         String schema = SCHEMA.getContentAsString(StandardCharsets.UTF_8).replace("\r\n","\n");
         return HexFormat.of().formatHex(sha().digest(schema.getBytes(StandardCharsets.UTF_8)));
     }
@@ -183,8 +187,12 @@ final class WorldArchive {
             while (rows.next()) {
                 out.writeBoolean(true);
                 for (int i=1; i<=n; i++) {
-                    String value = meta.getColumnType(i) == Types.BINARY
-                        ? HexFormat.of().formatHex(rows.getBytes(i)) : rows.getString(i);
+                    // The pilot's pooled connector maps MySQL BOOLEAN to BIT, unlike the offline connection.
+                    String value = switch (meta.getColumnType(i)) {
+                        case Types.BINARY -> HexFormat.of().formatHex(rows.getBytes(i));
+                        case Types.BIT, Types.BOOLEAN -> rows.getBoolean(i) ? "1" : "0";
+                        default -> rows.getString(i);
+                    };
                     out.writeBoolean(value != null);
                     if (value != null) out.writeUTF(value);
                 }

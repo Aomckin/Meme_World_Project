@@ -128,7 +128,8 @@ function selectRoom(next) {
   $('#summary').textContent = summary;
   galleryMode(false);
   if (location.search || location.hash) history.replaceState(null, '', '/');
-  $('#open-curation').hidden = $('#new-exhibition').hidden = room !== 'exhibitions' || !user || user.admin;
+  $('#new-exhibition').hidden = room !== 'exhibitions' || !user || user.admin;
+  $('#open-curation').hidden = $('#new-exhibition').hidden || location.protocol === 'https:';
   $('#contribute').hidden = !!user?.admin || !['public','mine'].includes(room);
   for (const button of document.querySelectorAll('nav button')) {
     if (button.dataset.room === room) button.setAttribute('aria-current', 'page');
@@ -369,6 +370,7 @@ $('#session').onclick = event => {
   run(event.currentTarget, async () => {
     await api('/api/logout', 'POST');
     curationSession?.postMessage('changed');
+    if (location.protocol === 'https:') return location.reload();
     setUser(null);
     await show('public');
   });

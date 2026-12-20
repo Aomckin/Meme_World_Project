@@ -4,15 +4,22 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.lang.Nullable;
 import org.springframework.stereotype.Component;
 
 @Component
 class PrivateStore {
     private final Path root;
+    private final MediaCapacity capacity;
 
-    PrivateStore(@Value("${world.media}") String root) throws IOException {
+    PrivateStore(String root) throws IOException { this(root, null); }
+
+    @Autowired
+    PrivateStore(@Value("${world.media}") String root, @Nullable MediaCapacity capacity) throws IOException {
         this.root = Files.createDirectories(Path.of(root).toAbsolutePath().normalize());
+        this.capacity = capacity;
     }
 
     private Path file(String key) {
@@ -23,8 +30,20 @@ class PrivateStore {
     }
 
     void put(String key, byte[] content) throws IOException {
-        Files.write(file(key), content, StandardOpenOption.CREATE_NEW);
+        Path target = file(key);
+        if (capacity == null) {
+            Files.write(target, content, StandardOpenOption.CREATE_NEW);
+            return;
+        }
+        // Serialize originals, previews and cleanup so no two writes spend the same space.
+        synchronized (capacity) {
+            capacity.check(root, content.length);
+            Files.write(target, content, StandardOpenOption.CREATE_NEW);
+        }
     }
     byte[] read(String key) throws IOException { return Files.readAllBytes(file(key)); }
-    void delete(String key) throws IOException { Files.deleteIfExists(file(key)); }
+    void delete(String key) throws IOException {
+        if (capacity == null) Files.deleteIfExists(file(key));
+        else synchronized (capacity) { Files.deleteIfExists(file(key)); }
+    }
 }

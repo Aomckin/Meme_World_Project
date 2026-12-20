@@ -21,10 +21,10 @@ Windows x64，需 PowerShell 7、JDK 21、MySQL 8.0 程序目录。默认读取 
 
 ## 独立内测馆
 
-[首次开馆与发码](../README.md#独立内测馆--自己当馆员) · [启动器](pilot.ps1) · [身份与邀请](src/main/java/world/Members.java)。仅限单实例、本机试用；不是公网配置。演示馆的口令和窗口发码说明不适用于内测馆。
+[首次开馆与发码](../README.md#独立内测馆--自己当馆员) · [启动器](pilot.ps1) · [身份与邀请](src/main/java/world/Members.java) · [后台、切版与定时备份](HOSTING.md) · [可选私网 HTTPS](ACCESS.md)。仅限单实例，默认只在本机使用；不是公网配置。演示馆的口令和窗口发码说明不适用于内测馆。
 
 - 首次在 PowerShell 7.1+ 执行 `pwsh -NoProfile -File java/pilot.ps1 init -Registrar mykeeper`。账号和密码要求同会员，另保留三个演示名。输入时遮蔽密码，由标准输入交给离线初始化程序，不把密码放在命令行。通过实例校验后在空馆创建唯一馆员，`world_registrar` 保存 BCrypt 摘要。初始化不启动网页；重复初始化不会重置密码。不能通过网页注册为馆员。
-- 日常运行 `pwsh -NoProfile -File java/pilot.ps1 open`，可加 `-NoBrowser`；`check` 启动并确认内测模式后立即停馆。网页和数据库只绑定 `127.0.0.1`，分别用 `18014` 和 `13319`。内测库 `world_java_pilot`、媒体与连接配置独立保存在 `.runtime/pilot/`，Cookie 名为 `WORLD_PILOT_SESSION`。内测入口要求已初始化馆员，不启用演示身份、试展、启动窗口邀请或共享 Redis。意外关闭后可用 `pwsh -NoProfile -File java/mysql-lab.ps1 status -Pilot` 检查，核对后将 `status` 换为 `stop` 停库。
+- 日常用 `pwsh -NoProfile -File java/pilot.ps1 start` 开馆，换成 `status` 查询、`stop` 停馆。前台模式 `open` 可加 `-NoBrowser`；`check` 启动并确认内测模式后立即停馆。默认网页和数据库只绑定 `127.0.0.1`，分别用 `18014` 和 `13319`。内测库 `world_java_pilot`、媒体与连接配置独立保存在 `.runtime/pilot/`，Cookie 名为 `WORLD_PILOT_SESSION`。内测入口要求已初始化馆员，不启用演示身份、试展、启动窗口邀请或共享 Redis。意外关闭后可用 `pwsh -NoProfile -File java/mysql-lab.ps1 status -Pilot` 检查，核对后将 `status` 换为 `stop` 停库。
 - 馆员网页签发的邀请仅返回一次原码。服务端内存保留摘要、编号和到期时间，使用、撤销或停馆后不可再用。已注册会员持久保存。待用邀请不进备份；恢复副本按备份中的馆员记录决定是否启用演示身份，不继承原登录会话。
 - **升级演示馆前**：v0.0.8 的 18 表整馆包须用 `a196ab5` 恢复，v0.0.7 的 16 表包须用 `787fc2d` 恢复。若要保留旧状态，先用对应旧版停馆备份并留存源码，再启动新版。新版会补建缺失的表，演示馆的馆员表为空；不把演示馆转换成内测馆。升级后请按新版再次备份。浏览器私藏包不受改表影响。
 
@@ -53,7 +53,7 @@ Windows x64，需 PowerShell 7、JDK 21、MySQL 8.0 程序目录。默认读取 
 
 ## 整馆备份与独立恢复
 
-这是管理员的**本机离线**工具，不是单个账号的数据导出。请先在启动窗口按 Ctrl+C 停服务，确认相应 MySQL 已停。不要在归档期间启动其他 World 进程。以下命令均在仓库根目录运行，`spring` 换成从未用过的副本名，`-File` 换成实际备份路径：
+这是管理员的**本机离线**工具，不是单个账号的数据导出。前台启动的按 Ctrl+C，后台内测馆用 `pilot.ps1 stop`，确认相应 MySQL 已停。内测馆离线备份优先用已发布版本；[运行中备份](HOSTING.md#备份)则暂停请求和媒体任务，不必重启。不要在归档期间启动其他 World 进程。以下命令均在仓库根目录运行，`spring` 换成从未用过的副本名，`-File` 换成实际备份路径：
 
 ```powershell
 # 在 backups/ 下按时间生成新文件。二选一，记下输出的路径。
@@ -93,7 +93,7 @@ pwsh -NoProfile -File java/verify.ps1 -LiveZhaoXi '..\..\朝汐ZhaoXi'
 pwsh -NoProfile -File java/verify.ps1 -Browser -Study
 ```
 
-[内测馆演练](verify-pilot.ps1)在 `.runtime/pilot-drill-*/` 新建独立运行目录，使用临时账号、独立的内测与恢复实例，不读取原馆。演练后的本机副本和未加密测试包保留在演练目录，不提交。
+[内测馆演练](verify-pilot.ps1)在 `.runtime/pilot-drill-*/` 新建独立运行目录，用临时账号、自签回环证书和候选包变体复验后台开馆、切版、失败回退、HTTPS 登录、写入限流、运行中备份和独立恢复，不读取原馆。不需要安装证书或配置网络。演练后的本机副本和未加密测试包保留在演练目录，不提交。
 
 [verify.ps1](verify.ps1) 不应并行执行。**馆藏与展览集成测试在每个用例前后清空 `world_java_test` 的十九张实验表**，先断言库名、端口和测试身份；不清空 `world_java_demo`。Edge 模式占用 `18012`，仅向测试库贡献合成图，媒体写到独立的 `.runtime/browser-*`。[常规浏览器回归](labs/browser/src/test/java/world/BrowserAcceptanceTest.java)把自制图片的截图放在 `java/labs/browser/target/`；[私展回归](labs/browser/src/test/java/world/PrivateWalkTest.java)仅用已有快照，不截图。回归使用临时真实 Redis 进程，测后关闭。Playwright、SQLite JDBC、测试 Redis 不打入应用包。
 
@@ -168,4 +168,4 @@ pwsh -NoProfile -File java/verify.ps1 -Browser -Study
 | `GET /api/admin/holdings`、`POST /api/admin/holdings/{id}/{suspend,restore}` | 仅馆员；页面直接操作要求填写 `reason`。旧客户端无请求体时记录为未附说明；重复变更返回 409。 |
 | `GET /api/admin/jobs`、`POST /api/admin/jobs/{id}/retry` | 任务状态与人工重放，不接受任意存储路径。 |
 
-局限：受邀账号仅适合本机试用，演示账号仍固定且口令公开；没有密码找回、改名、注销、公网部署、网关流量治理或真实运营负载。默认应用不依赖 MinIO、RocketMQ 或 Redisson。目前已接入馆藏、收藏、策展与漫游，不等于原型全量移植。未把历史图片、试展样本或个人资料导入应用数据库。
+局限：演示馆和恢复副本只限本机，演示账号仍固定且口令公开。独立内测馆可显式启用私网 HTTPS；此时上表中的匿名内容读取均须先登录，关闭委托和试展。内测请求限额与媒体空间见[运行保护](HOSTING.md#运行保护)；没有密码找回、改名、注销、公网部署、网关流量治理或真实运营负载。默认应用不依赖 MinIO、RocketMQ 或 Redisson。目前已接入馆藏、收藏、策展与漫游，不等于原型全量移植。未把历史图片、试展样本或个人资料导入应用数据库。

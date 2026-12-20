@@ -20,20 +20,23 @@ Windows x64 需要 PowerShell 7、JDK 21 和 MySQL 8.0 程序，首次构建会�
 
 ## 独立内测馆 · 自己当馆员
 
-想用自己的馆员账号发邀请，请用这个入口，不用上面的演示馆。**这是另一个空馆**，仍只在本机运行，不复制已有账号、收藏、试展或浏览器私藏。需要 PowerShell 7.1 或更高版本。在仓库根目录打开终端：
+想用自己的馆员账号发邀请，请用这个入口，不用上面的演示馆。**这是另一个空馆**，默认只在本机访问，不复制已有账号、收藏、试展或浏览器私藏。需要 PowerShell 7.1 或更高版本。在仓库根目录打开终端：
 
 ```powershell
 # 仅首次执行。把 mykeeper 换成自己选的账号；按提示输入两遍新密码。
 pwsh -NoProfile -File java/pilot.ps1 init -Registrar mykeeper
-# 日常开馆
-pwsh -NoProfile -File java/pilot.ps1 open
+# 日常后台开馆，不重编译。关闭终端不会停馆。
+pwsh -NoProfile -File java/pilot.ps1 start
+pwsh -NoProfile -File java/pilot.ps1 status
 ```
 
 1. 打开 `http://127.0.0.1:18014`，确认页脚写着「独立内测馆」。用刚创建的馆员登录，点「馆藏管理 → 会员邀请 → 签发一张邀请」。不能用演示账号登录。馆员不能兼作收藏者。
 2. 把只显示一次的 **32 位邀请码** 私下交给一个人。列表里的短编号仅用于辨认和撤销，无法取回原码。找不到码可以撤销后重发。最多同时 20 张待用邀请，每张自签发起 30 分钟内有效。受邀者在另一个浏览器配置中点「登录 → 我有邀请码」注册。
-3. 在启动窗口按 Ctrl+C 停馆。已注册账号保留，未用邀请码作废。停馆后用 `pwsh -NoProfile -File java/archive.ps1 backup -Pilot` 备份本馆。**不加 `-Pilot` 备份的是演示馆。**
+3. 运行中用 `pwsh -NoProfile -File java/pilot.ps1 backup` 备份，短暂暂停请求。用 `pwsh -NoProfile -File java/pilot.ps1 stop` 停馆。已注册账号保留，登录会话和未用邀请作废。停馆后也可用 `pwsh -NoProfile -File java/archive.ps1 backup -Pilot`，**不加 `-Pilot` 备份的是演示馆**。
 
-目前只支持一位馆员，不支持覆盖初始化、密码找回、远程邀请或公网使用。请妥善保存密码。详见[内测馆配置与升级](java/README.md#独立内测馆)。
+开发完要发布时用 `pwsh -NoProfile -File java/pilot.ps1 update`，要换回上一版用 `rollback`。两者都会重启服务，**不会回滚数据**。旧内测馆首次接入请先按[电脑托管说明](java/HOSTING.md)备份。这里也有定期备份、异盘副本、容量和日志配置。
+
+关机、休眠或退出 Windows 登录后不保证可用。不自动开机启动，不开放公网。只有明确选择[受邀私网 HTTPS](java/ACCESS.md)才允许其他设备接入。仅一位馆员，不支持覆盖初始化或密码找回，请妥善保管密码。
 
 ## 第一次入住 · 独立邀请账号
 
