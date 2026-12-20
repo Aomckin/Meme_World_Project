@@ -22,6 +22,7 @@ function museumList(entries) {
   }
   for (const home of entries) {
     const card = createCard('#exhibition-listing', {id:home.owner, title:home.name});
+    card.dataset.theme = home.theme;
     card.querySelector('.number').textContent = `馆长　${home.owner}`;
     card.querySelector('.visibility').textContent = `${home.count} 场公开展览`;
     card.querySelector('.short-intro').textContent = home.intro;
@@ -46,6 +47,9 @@ async function visitMuseum(owner) {
   history.replaceState(null, '', `/?museum=${encodeURIComponent(owner)}`);
   const home = await api(`/api/museums/${encodeURIComponent(owner)}`);
   stage.append(clone('#museum-home'));
+  const entrance = stage.querySelector('.exhibition-heading');
+  entrance.dataset.theme = home.theme;
+  if (home.published) shareLink($('#share-museum'), `/?museum=${encodeURIComponent(home.owner)}`);
   $('#museum-title').textContent = home.name;
   document.title = `${home.name} · 迷因世界`;
   $('#museum-label').textContent = home.published ? 'MUSEUM　／　开放中' : 'PREVIEW　／　仅自己可见';
@@ -77,7 +81,7 @@ async function visitMuseum(owner) {
   }
   if (user?.username === home.owner) {
     $('#private-links').hidden = false;
-    for (const link of document.querySelectorAll('#private-links button')) {
+    for (const link of document.querySelectorAll('#private-links [data-go]')) {
       link.onclick = () => run(link, () => show(link.dataset.go));
     }
     const settings = $('#museum-form');
@@ -86,8 +90,11 @@ async function visitMuseum(owner) {
     edit.onclick = () => {
       settings.hidden = !settings.hidden;
       edit.textContent = settings.hidden ? '编辑展馆' : '收起设置';
+      entrance.dataset.theme = settings.hidden ? home.theme : settings.elements.theme.value;
       if (!settings.hidden) settings.elements.namedItem('name').focus();
     };
+    settings.elements.theme.value = home.theme;
+    settings.elements.theme.onchange = () => { entrance.dataset.theme = settings.elements.theme.value; };
     settings.elements.namedItem('name').value = home.name;
     settings.elements.intro.value = home.intro;
     settings.elements.published.checked = home.published;
@@ -96,10 +103,41 @@ async function visitMuseum(owner) {
       const published = settings.elements.published.checked;
       if (published && !home.published && !confirm('开放展馆？所有人都能看到馆名、简介和已公开的展览。私密展览不会公开。')) return;
       run($('#save-museum'), async () => {
-        await api('/api/museums/me','PUT', {name:settings.elements.namedItem('name').value, intro:settings.elements.intro.value, published});
+        await api('/api/museums/me','PUT', {name:settings.elements.namedItem('name').value, intro:settings.elements.intro.value, theme:settings.elements.theme.value, published});
         await visitMuseum(owner);
       });
     };
+    if (!home.shows.length || !home.published) await firstVisit(home);
   }
   window.scrollTo(0, 0);
+}
+
+async function firstVisit(home) {
+  const guide = $('#first-visit');
+  const next = $('#next-visit');
+  const step = (title, text, label, action) => {
+    guide.querySelector('h2').textContent = title;
+    guide.querySelector('p').textContent = text;
+    next.textContent = label;
+    next.onclick = () => run(next,action);
+    guide.hidden = false;
+  };
+  if (home.shows.length) {
+    step('展览已公开，展馆还没开门', '可以单独分享展览，或设置馆名和门厅主题，勾选「开放展馆」后再分享整间展馆。', '设置我的展馆', () => {
+      if ($('#museum-form').hidden) $('#edit-museum').click();
+      $('#museum-form').scrollIntoView({block:'center'});
+    });
+    return;
+  }
+  const ids = await api('/api/collection/ids');
+  if (!ids.length) {
+    step('先收藏一件喜欢的作品', '逛逛公共馆藏，点「收藏」就能带回自己的收藏夹。如果馆里还是空的，也可以明确贡献一张自己的图。本机私藏不会自动上传。', '去挑选作品', () => show('public'));
+    return;
+  }
+  const draft = (await api('/api/exhibitions')).find(item => item.owner === user.username && !item.published);
+  if (draft) {
+    step('继续布置你的第一场展', `《${draft.title}》仍是私人草稿。检查顺序和铭牌，满意后再公开。`, '回到预览', () => { selectRoom('exhibitions'); return visit(draft.id); });
+  } else {
+    step('从收藏里挑选第一面墙', `已有 ${ids.length} 件收藏。挑选 1–30 件，写序言和铭牌。保存只是私人预览，发布前随时能修改。`, '开始布展', () => { selectRoom('exhibitions'); return studio(); });
+  }
 }

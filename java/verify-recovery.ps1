@@ -28,7 +28,7 @@ function Request([string]$method, [string]$endpoint, $payload, $who = $session, 
 }
 function Capture {
     $view = [ordered]@{}
-    foreach ($endpoint in 'collection','collection/organization',"exhibitions/$draftId",'museums','museums/dawn_test',"exhibitions/$showId",'holdings') {
+    foreach ($endpoint in 'collection','collection/organization',"exhibitions/$draftId",'museums','museums/dawn_test',"exhibitions/$showId",'holdings','feedback') {
         $view[$endpoint] = Request GET $endpoint
     }
     if ($view.collection.Count -ne 2 -or $view['museums/dawn_test'].shows.Count -ne 1 -or $view["exhibitions/$showId"].items.Count -ne 2) {
@@ -36,7 +36,14 @@ function Capture {
     }
     foreach ($work in $ids[0..1]) {
         foreach ($variant in 'original','thumbnail','download') {
-            $bytes = (Invoke-WebRequest "$origin/media/$work/$variant" -NoProxy -TimeoutSec 5).Content
+            $response = Invoke-WebRequest "$origin/media/$work/$variant" -NoProxy -TimeoutSec 5
+            $bytes = $response.Content
+            if ($work -eq $ids[1]) {
+                if ($variant -eq 'thumbnail') {
+                    if ($response.Headers.'Content-Type' -notlike 'image/png*') { throw 'Expected static PNG thumbnail.' }
+                } elseif ([Convert]::ToHexString($bytes) -ne [Convert]::ToHexString($gifBytes)) { throw 'Animation bytes changed.' }
+                if ($variant -eq 'download' -and $response.Headers.'Content-Disposition' -notmatch '\.gif') { throw 'Unexpected animation filename.' }
+            }
             $view["$work/$variant"] = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes))
         }
     }
@@ -55,6 +62,12 @@ $ids = foreach ($color in 'Navy','Coral','Olive') {
         $g.FillEllipse([Drawing.Brushes]::Ivory,73,18,32,32)
         $image.Save($png,[Drawing.Imaging.ImageFormat]::Png)
     } finally { $g.Dispose(); $image.Dispose() }
+    if ($color -eq 'Coral') {
+        # Two synthetic, one-pixel frames. The archive must preserve the full animation, not the preview.
+        $gifBytes=[Convert]::FromHexString('47494638396101000100800100ff00000000ff21f904000a0000002c000000000100010000020244010021f904000a0000002c00000000010001000002024c01003b')
+        $png=Join-Path $fixture 'coral.gif'
+        [IO.File]::WriteAllBytes($png,$gifBytes)
+    }
     $form = @{title="窗前 $color";destination='public';requestId=[guid]::NewGuid().ToString();image=Get-Item -LiteralPath $png}
     $result = Invoke-RestMethod "$origin/api/contributions" -NoProxy -Method Post -Headers $headers -WebSession $session -Form $form
     $result.artifactId
@@ -77,7 +90,10 @@ $null = Request POST collection/folders @{ids=$ids[0..1];name='小窗'}
 $wall = @{title='日落之前';intro='两扇窗';items=@(@{artifactId=$ids[1];caption='先看橙色';frame='ivory'},@{artifactId=$ids[0];caption='回到深蓝';frame='black'})}
 $showId = (Request POST exhibitions $wall).id
 Request POST "exhibitions/$showId/publish" @{expectedVersion=1}
-Request PUT museums/me @{name='窗前美术馆';intro='回到原地';published=$true}
+Request PUT museums/me @{name='窗前美术馆';intro='回到原地';published=$true;theme='dusk'}
+$letter = Request POST feedback @{category='DISPUTE';reportId=$report.id;detail='请核对这条回执'}
+Request POST "admin/feedback/$($letter.id)/reply" @{reply='已复核，保留原处理'} $operator
+$null = Request POST feedback @{category='IDEA';detail='仅另一人可读的建议'} $other
 $plan = $wall + @{requestId=[guid]::NewGuid().ToString()}
 $grant = Request POST curation/grant @{writable=$true}
 $draftId = (Request POST agent/exhibitions $plan $null @{Authorization="Bearer $($grant.token)"}).id
@@ -139,7 +155,12 @@ Write-Host 'PASS refused damaged archive before provisioning and refused reuse o
     if ($mine.Count -ne 1 -or $mine[0].id -ne $report.id -or $mine[0].outcome -ne 'SUSPENDED' -or $mine[0].reason -ne '演练核对完成' -or
         $theirs.Count -ne 1 -or $theirs[0].id -ne $pending.id -or $theirs[0].outcome -or
         $history.Count -ne 1 -or $history[0].reportId -ne $report.id -or $history[0].reviewer -ne 'operator') { throw 'Report ownership or decision history differs.' }
-    Write-Host 'PASS recovered separate pending and resolved reports with staff history'
+    $letters = @(Request GET feedback)
+    $otherLetters = @(Request GET feedback $null $other)
+    if ($letters.Count -ne 1 -or $letters[0].reply -ne '已复核，保留原处理' -or $letters[0].reportId -ne $report.id -or
+            $otherLetters.Count -ne 1 -or $otherLetters[0].detail -ne '仅另一人可读的建议' -or $otherLetters[0].reply -or
+            (Request GET museums/dawn_test).theme -ne 'dusk') { throw 'Missing or mixed feedback or theme after restore.' }
+    Write-Host 'PASS recovered private feedback, dispute reply, museum theme and separate moderation history'
     Request GET "exhibitions/$otherDraft" $null $session $headers 404
     Request GET "exhibitions/$draftId" $null $other $headers 404
     Request PUT "collection/folders/$($folder.id)" @{name='不应写入'} $session $headers 404

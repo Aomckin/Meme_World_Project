@@ -26,9 +26,13 @@ Windows x64，需 PowerShell 7、JDK 21、MySQL 8.0 程序目录。默认读取 
 - 首次在 PowerShell 7.1+ 执行 `pwsh -NoProfile -File java/pilot.ps1 init -Registrar mykeeper`。账号和密码要求同会员，另保留三个演示名。输入时遮蔽密码，由标准输入交给离线初始化程序，不把密码放在命令行。通过实例校验后在空馆创建唯一馆员，`world_registrar` 保存 BCrypt 摘要。初始化不启动网页；重复初始化不会重置密码。不能通过网页注册为馆员。
 - 日常用 `pwsh -NoProfile -File java/pilot.ps1 start` 开馆，换成 `status` 查询、`stop` 停馆。前台模式 `open` 可加 `-NoBrowser`；`check` 启动并确认内测模式后立即停馆。默认网页和数据库只绑定 `127.0.0.1`，分别用 `18014` 和 `13319`。内测库 `world_java_pilot`、媒体与连接配置独立保存在 `.runtime/pilot/`，Cookie 名为 `WORLD_PILOT_SESSION`。内测入口要求已初始化馆员，不启用演示身份、试展、启动窗口邀请或共享 Redis。意外关闭后可用 `pwsh -NoProfile -File java/mysql-lab.ps1 status -Pilot` 检查，核对后将 `status` 换为 `stop` 停库。
 - 馆员网页签发的邀请仅返回一次原码。服务端内存保留摘要、编号和到期时间，使用、撤销或停馆后不可再用。已注册会员持久保存。待用邀请不进备份；恢复副本按备份中的馆员记录决定是否启用演示身份，不继承原登录会话。
-- **升级演示馆前**：v0.0.8 的 18 表整馆包须用 `a196ab5` 恢复，v0.0.7 的 16 表包须用 `787fc2d` 恢复。若要保留旧状态，先用对应旧版停馆备份并留存源码，再启动新版。新版会补建缺失的表，演示馆的馆员表为空；不把演示馆转换成内测馆。升级后请按新版再次备份。浏览器私藏包不受改表影响。
+- **版本边界**：当前为 21 表。v0.0.9 的 19 表整馆包使用 `722aa1d` 恢复，v0.0.8 的 18 表包使用 `a196ab5`，v0.0.7 的 16 表包使用 `787fc2d`。旧内测馆保持原版运行，不跨结构执行 `update`。
+- **升级演示馆前**：若要保留旧状态，先用对应旧版停馆备份并留存源码，再启动新版。新版会补建缺失的表，演示馆的馆员表为空；不把演示馆转换成内测馆。升级后请按新版再次备份。浏览器私藏包不受改表影响。
 
 ## 办一场展
+
+- [公共图片校验](src/main/java/world/Pictures.java)支持 PNG、JPEG 及符合[帧预算和格式检查](src/main/java/world/Gif.java)的 GIF87a/89a 动图。单件 8 MiB、1200 万像素；GIF 画布每边最多 8192，最多 120 帧，按整幅画布计的累计像素最多 6000 万。文本绘制、未知扩展和不完整图像流不入藏。按完整原件字节去重；首帧等比 PNG 缩略图不替换原件。私藏、私藏备份和私人试展不增加 GIF 格式。
+- [展馆](src/main/java/world/Museums.java) `PUT /api/museums/me` 可传 `theme`（`linen`、`pine`、`dusk`），不传则保留原设置；没有样式记录时取 `linen`。目录和公开馆页只返回已开放展馆，未开放时仅本人可访问自己的门厅。引导只读取本人已有收藏与展览，不另存进度。
 
 1. 用普通账号收藏或贡献 1–30 件在架作品。选「主题展览 → 新建展览」，写展名和序言，点选作品。上移、下移决定顺序，首件可见作品作封面。可选胡桃木、象牙白、墨黑框，铭牌须另写，不读取私人备注作为默认内容。
 2. 「保存并预览」后只有本人可读。检查展墙，再点「公开展览」并确认。把「本场展览链接」复制到本机另一个浏览器窗口，访客可匿名看、登录后收藏。只监听本机，不是公网分享链接。
@@ -51,6 +55,12 @@ Windows x64，需 PowerShell 7、JDK 21、MySQL 8.0 程序目录。默认读取 
 - `DISMISSED` 驳回不改变作品状态；`SUSPENDED` 仅针对在架作品；`ALREADY_SUSPENDED` 仅在已下架时结案，不二次操作。下架后举报列表只保留作品号，不再返回作品标题和媒体入口。操作记录保留当时的决定，恢复作品不改写它。直接操作不自动处理未结举报。
 - 举报说明与操作记录随服务端整馆备份保存，不补造历史操作。旧版升级见[版本说明](#独立内测馆)。
 
+### 私密反馈与异议
+
+[反馈接口](src/main/java/world/Feedback.java) · [来信页面](src/main/resources/static/feedback.js) · [隔离与并发测试](src/test/java/world/FeedbackTest.java)。普通会员 `POST /api/feedback` 传 `category`（`IDEA`、`BUG`、`DISPUTE`）和 `detail`，`GET /api/feedback` 只读本人来信。馆员 `GET /api/admin/feedback` 查看来信和账号，待答复优先；`POST /api/admin/feedback/{id}/reply` 传 `reply`，每封只能答复一次。内容去首尾空白后 1–500 字。
+
+仅 `DISPUTE` 可带 `reportId`。只有本人已处理举报可关联，未处理、他人和不存在的编号统一返回 404。重复关联或重复答复返回 409。关联会让馆员知道该举报的提交账号，提交前页面会提示。不自动改变举报决定和作品状态，不开放私人收藏。正式裁决、响应时限和留存规则待确认。
+
 ## 整馆备份与独立恢复
 
 这是管理员的**本机离线**工具，不是单个账号的数据导出。前台启动的按 Ctrl+C，后台内测馆用 `pilot.ps1 stop`，确认相应 MySQL 已停。内测馆离线备份优先用已发布版本；[运行中备份](HOSTING.md#备份)则暂停请求和媒体任务，不必重启。不要在归档期间启动其他 World 进程。以下命令均在仓库根目录运行，`spring` 换成从未用过的副本名，`-File` 换成实际备份路径：
@@ -66,7 +76,7 @@ pwsh -NoProfile -File java/archive.ps1 open -Name spring
 ```
 
 - **确认恢复成功**：恢复只写新目录 `.runtime/copy-spring/`，MySQL 为 `127.0.0.1:13318`，网页为 `http://127.0.0.1:18013`。一次只开一个副本。重新登录，检查「恢复副本」提示、原有收藏与展览，近看原图。旧登录会话和策展授权不沿用。修改只留在副本，普通启动仍开原馆。按 Ctrl+C 停止后，`backup -Name spring` 可另存副本。若异常中断，用 `pwsh -NoProfile -File java/mysql-lab.ps1 status -Copy copy-spring` 查库，确认后将 `status` 改为 `stop` 停库。
-- **备份范围**：[归档器](src/main/java/world/WorldArchive.java)打包 19 张业务表（含独立馆员、举报说明、处理理由和馆员记录）、所有登记的原图（含下架）和已完成的缩略图。不含浏览器私藏、试展、连接配置或 Redis 缓存。包内有密码摘要、私人文字和媒体，**未加密**。只用可信来源的包，另存至受保护的介质，校验不证明来源。
+- **备份范围**：[归档器](src/main/java/world/WorldArchive.java)打包 21 张业务表（含独立馆员、展馆主题、举报说明、处理理由、馆员记录、反馈和答复）、所有登记的原图（含下架）和已完成的缩略图。不含浏览器私藏、试展、连接配置或 Redis 缓存。包内有密码摘要、私人文字和媒体，**未加密**。只用可信来源的包，另存至受保护的介质，校验不证明来源。
 - **失败处理**：出现未完成写入或运行中的任务时，重新开对应的馆，让任务完成后再停馆备份。缺图或原图不匹配时先核对源馆，不用空目录代替。目标文件、恢复目录均不覆盖。恢复失败时保留现场，查明原因后换新名称重试；只有完整恢复并写入成功标记的副本才可打开。
 - **版本兼容**：`.mwworld` v1 要求归档格式与打包时的 [schema.sql](src/main/resources/schema.sql) 内容摘要一致（统一 CRLF 为 LF，注释变化也会影响摘要）。请随备份另记当时的 Git 提交号，若工作区未提交还须保留相应源码。遇到版本不符，先在独立目录用原版本恢复核验；不跳过校验、不在原馆上试迁移。没有跨版本自动迁移或原地覆盖恢复。
 
@@ -95,7 +105,7 @@ pwsh -NoProfile -File java/verify.ps1 -Browser -Study
 
 [内测馆演练](verify-pilot.ps1)在 `.runtime/pilot-drill-*/` 新建独立运行目录，用临时账号、自签回环证书和候选包变体复验后台开馆、切版、失败回退、HTTPS 登录、写入限流、运行中备份和独立恢复，不读取原馆。不需要安装证书或配置网络。演练后的本机副本和未加密测试包保留在演练目录，不提交。
 
-[verify.ps1](verify.ps1) 不应并行执行。**馆藏与展览集成测试在每个用例前后清空 `world_java_test` 的十九张实验表**，先断言库名、端口和测试身份；不清空 `world_java_demo`。Edge 模式占用 `18012`，仅向测试库贡献合成图，媒体写到独立的 `.runtime/browser-*`。[常规浏览器回归](labs/browser/src/test/java/world/BrowserAcceptanceTest.java)把自制图片的截图放在 `java/labs/browser/target/`；[私展回归](labs/browser/src/test/java/world/PrivateWalkTest.java)仅用已有快照，不截图。回归使用临时真实 Redis 进程，测后关闭。Playwright、SQLite JDBC、测试 Redis 不打入应用包。
+[verify.ps1](verify.ps1) 不应并行执行。**馆藏与展览集成测试在每个用例前后清空 `world_java_test` 的二十一张实验表**，先断言库名、端口和测试身份；不清空 `world_java_demo`。Edge 模式占用 `18012`，仅向测试库贡献合成图，媒体写到独立的 `.runtime/browser-*`。[常规浏览器回归](labs/browser/src/test/java/world/BrowserAcceptanceTest.java)把自制图片的截图放在 `java/labs/browser/target/`；[私展回归](labs/browser/src/test/java/world/PrivateWalkTest.java)仅用已有快照，不截图。回归使用临时真实 Redis 进程，测后关闭。Playwright、SQLite JDBC、测试 Redis 不打入应用包。
 
 `-Browser` 覆盖同账号 240 件自制作品的工作台，以及另一个账号从本机私藏确认贡献的独立原件。仅在此次 `18012` 测试进程将每账号上传额度设为 300 次/分钟。普通服务和独立策展回归仍默认 30 次/分钟。测试图和私人试展无关。
 
@@ -145,7 +155,7 @@ pwsh -NoProfile -File java/verify.ps1 -Browser -Study
 | `GET /api/admin/invitations`、`DELETE /api/admin/invitations/{id}` | 仅独立内测馆的馆员。按签发顺序返回待用的 `id,expiresAt`，不返回原码、摘要或注册者信息；撤销不再待用的码返回 409。 |
 | `POST /api/register` | 仅未登录时，JSON `username,password,invitation`。成功直接登录，返回 `username,admin`。无效、过期、已用码或不合规输入 422，重名 409。若响应丢失，先用该账号登录核对。 |
 | `POST /api/login`、`GET /api/me`、`POST /api/logout` | JSON `username,password`；登录后保留 Cookie。 |
-| `POST /api/contributions` | multipart：`requestId` 为 UUID、`title` 1–120 字、`image` 最多 8 MiB/1200 万像素、`destination=public`。成功返回 `artifactId,matched`；429 看 `Retry-After`，共享额度不可用返回 503。 |
+| `POST /api/contributions` | multipart：`requestId` 为 UUID、`title` 1–120 字、`image` 为 PNG、JPEG 或 [GIF](#办一场展)，最多 8 MiB/1200 万像素、`destination=public`。成功返回 `artifactId,matched`；429 看 `Retry-After`，共享额度不可用返回 503。 |
 | `GET /api/holdings`、`GET /api/collection` | 公共目录、本人收藏；均隐藏下架作品。个人列表按 `collectedAt`（UTC，旧记录为 null）最新在前。 |
 | `GET /api/collection/ids` | 本人在架收藏的作品号数组，公共目录、展墙与漫游核对收藏状态，不需要读取备注。 |
 | `POST / PUT / DELETE /api/collection/{id}` | 收藏、保存 `{"note":"…"}`、移除。展墙和漫游收藏使用 `POST …/{id}?exhibitionId=展号`，来源须仍公开且包含该作品，否则 404。 |
@@ -158,12 +168,14 @@ pwsh -NoProfile -File java/verify.ps1 -Browser -Study
 | `PUT /api/collection/{id}/curation` | 本人的策展资料 `description,scene,mood`（上限分别为 240、60、60 字），全空清除。 |
 | `GET / POST / DELETE /api/curation/grant` | 本人查看、签发、撤销；签发传 `{"writable":false}` 或显式允许写入，只有签发时返回令牌。 |
 | `GET /api/museums`、`GET /api/museums/{owner}` | 目录限开放馆；馆主可预览未开放馆，仍只列公开展览，封面跳过下架作品。 |
-| `PUT /api/museums/me` | 仅普通账号；馆名 `name` 1–60 字、简介 `intro` 最多 600 字。只有布尔值 `published: true` 开馆。 |
+| `PUT /api/museums/me` | 仅普通账号；馆名 `name` 1–60 字、简介 `intro` 最多 600 字，可选 `theme`（`linen` / `pine` / `dusk`）。只有布尔值 `published: true` 开馆。 |
 | `POST /study/unlock`、`GET /study/status` | 一次性授予会话试展访问；状态仅表示当前会话能否看展。 |
 | `GET /study/pieces`、`GET /study/{id}/{thumbnail,original}` | 需单独的会话授权，编号不是馆藏 ID。不支持发布、收藏或修改。 |
 | `GET /media/{id}/{original,thumbnail,download}` | 服务端读私有文件，无公开路径；下架或缩略图尚未生成时 404。 |
 | `POST /api/reports`、`GET /api/reports` | 普通会员提交 `artifactId,category,detail`，返回举报 `id`；原因 `PRIVACY / RIGHTS / CONTENT / OTHER`，说明可空、最多 500 字。不可用作品 404，重复待办 409。GET 仅列本人记录、处理理由与时间。 |
 | `GET /api/admin/reports`、`POST /api/admin/reports/{id}/decision` | 仅馆员；待办在前。提交 `outcome,reason`，处理理由 1–500 字，已处理或与作品当前在架状态冲突时 409。 |
+| `GET / POST /api/feedback` | 仅普通会员，本人[反馈与异议](#私密反馈与异议)。提交 `category,detail,reportId?`，返回 `id`。 |
+| `GET /api/admin/feedback`、`POST /api/admin/feedback/{id}/reply` | 仅馆员查看和答复；提交 `reply`，不会影响作品状态。 |
 | `GET /api/admin/actions` | 仅馆员，最近 100 条记录，含处理人、作品号、关联举报号（直接操作为空）、结果、理由和时间。 |
 | `GET /api/admin/holdings`、`POST /api/admin/holdings/{id}/{suspend,restore}` | 仅馆员；页面直接操作要求填写 `reason`。旧客户端无请求体时记录为未附说明；重复变更返回 409。 |
 | `GET /api/admin/jobs`、`POST /api/admin/jobs/{id}/retry` | 任务状态与人工重放，不接受任意存储路径。 |

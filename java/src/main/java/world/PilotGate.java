@@ -127,7 +127,14 @@ final class PilotGate extends OncePerRequestFilter {
               const response = await fetch(join ? '/api/register' : '/api/login', {
                 method:'POST', headers:{'Content-Type':'application/json','X-World-Client':'java-mvp'}, body:JSON.stringify(body)
               });
-              if (response.ok) { location.reload(); return; }
+              if (response.ok) {
+                const destination = new URLSearchParams(location.search);
+                if (join && location.pathname !== '/walk.html' && !destination.has('museum') && !destination.has('exhibition')) {
+                  const member = await response.json();
+                  location.replace('/?museum=' + encodeURIComponent(member.username));
+                } else location.reload();
+                return;
+              }
               error.textContent = (await response.json()).message || '未能入馆，请检查输入。';
             } catch (failure) {
               error.textContent = '未收到入馆确认，请检查连接。若刚刚注册，请先尝试登录。';

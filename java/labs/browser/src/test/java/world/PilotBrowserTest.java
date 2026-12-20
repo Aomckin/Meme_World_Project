@@ -87,7 +87,52 @@ class PilotBrowserTest {
             guest.click(".report-work");
             guest.waitForSelector(".reply:has-text('内测馆暂停展示')");
             assertEquals("[]",guest.request().get(SITE+"/api/holdings").text());
-            System.out.println("PASS independent registrar decision and resident receipt");
+            guest.click(".dispute");
+            guest.fill("#feedback-dialog textarea","请核对作品状态");
+            guest.click("#feedback-dialog .primary");
+            guest.waitForSelector(".letter.pending");
+            p.click("#feedback-inbox");
+            p.click(".answer");
+            p.fill("#feedback-dialog textarea","原作仍暂停展示");
+            p.click("#feedback-dialog .primary");
+            p.waitForSelector(".letter .reply:has-text('仍暂停')");
+            guest.click("#refresh");
+            guest.waitForSelector(".letter .reply:has-text('仍暂停')");
+            System.out.println("PASS independent registrar decision and private dispute response");
+
+            guest.onDialog(Dialog::accept);
+            guest.click("[data-room=public]");
+            guest.waitForFunction("!busy");
+            guest.click("#contribute");
+            var gif=HexFormat.of().parseHex("47494638396101000100800100ff00000000ff21f904000a0000002c000000000100010000020244010021f904000a0000002c00000000010001000002024c01003b");
+            guest.fill("#upload [name=title]","两帧灯火");
+            guest.setInputFiles("#public-picker input",new FilePayload("light.gif","image/gif",gif));
+            guest.check("#upload [name=consent]");
+            guest.click("#upload .primary");
+            guest.waitForSelector("#works h3:text-is('两帧灯火')");
+            guest.waitForFunction("!busy");
+            guest.click("#identity");
+            guest.waitForSelector("#next-visit:text-is('开始布展')");
+            guest.click("#next-visit");
+            guest.fill("#exhibition-form [name=title]","入夜");
+            guest.click("#picker button");
+            guest.click("#save-exhibition");
+            guest.waitForSelector("#publish-exhibition");
+            guest.click("#identity");
+            guest.click("#next-visit:text-is('回到预览')");
+            guest.click("#publish-exhibition");
+            guest.waitForSelector("#share-exhibition");
+            guest.click("#identity");
+            guest.click("#next-visit:text-is('设置我的展馆')");
+            guest.selectOption("#museum-form select","dusk");
+            guest.check("#museum-form [name=published]");
+            guest.click("#save-museum");
+            guest.waitForSelector("#share-museum");
+            assertFalse(guest.isVisible("#first-visit"));
+            guest.click(".museum-shows a:has-text('查看展墙')");
+            guest.waitForSelector("#wall .original");
+            assertArrayEquals(gif,guest.request().get(SITE+guest.getAttribute("#wall .original","href")).body());
+            System.out.println("PASS first exhibition: GIF, private preview, publication, themed museum and original animation");
         }
     }
 }

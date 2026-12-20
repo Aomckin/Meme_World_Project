@@ -29,6 +29,11 @@ function Check-Identities($address) {
     if ($member.admin -or $member.username -ne 'river') { throw 'Missing resident.' }
     $pending = Invoke-WebRequest "$address/api/admin/invitations" -WebSession $staff -NoProxy
     if ($pending.Content -ne '[]') { throw 'Pending invitations should not survive a restart or restore.' }
+    $letters = Invoke-RestMethod "$address/api/admin/feedback" -WebSession $staff -NoProxy
+    $museumView = Invoke-RestMethod "$address/api/museums/river" -WebSession $staff -NoProxy
+    if ($letters.Count -ne 1 -or $letters[0].reply -ne '原作仍暂停展示' -or $museumView.theme -ne 'dusk' -or $museumView.shows.Count -ne 1) {
+        throw 'Pilot feedback, theme or published exhibition missing.'
+    }
     $actions = Invoke-RestMethod "$address/api/admin/actions" -WebSession $staff -NoProxy
     if ($actions.Count -ne 1 -or $actions[0].reviewer -ne 'keeper' -or $actions[0].outcome -ne 'SUSPENDED') {
         throw 'Independent reviewer or decision was not retained.'

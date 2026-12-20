@@ -12,6 +12,30 @@ function galleryMode(detail) {
   $('#back-exhibitions').onclick = e => run(e.currentTarget, () => show('exhibitions'));
 }
 
+function shareLink(button, path) {
+  const url = new URL(path,location.origin);
+  const note = document.createElement('p');
+  note.className = 'share-note';
+  note.setAttribute('role','status');
+  const scope = location.protocol === 'https:' ? '仅限能连接本馆的会员，首次注册需另向馆员领取邀请。' : '本机地址只能在这台电脑上打开。';
+  button.after(note);
+  button.hidden = false;
+  button.onclick = async () => {
+    try {
+      await navigator.clipboard.writeText(url.href);
+      note.textContent = `链接已复制。${scope}`;
+    } catch (error) {
+      note.textContent = `请手动复制。${scope}`;
+      const input = document.createElement('input');
+      input.readOnly = true;
+      input.setAttribute('aria-label','分享链接');
+      input.value = url.href;
+      note.append(input);
+      input.select();
+    }
+  };
+}
+
 function setPicture(img, id, title) {
   img.alt = title;
   img.onerror = () => {
@@ -192,6 +216,7 @@ async function visit(id) {
   if (show.published) {
     $('#exhibition-link').href = url;
     $('#exhibition-link').hidden = false;
+    shareLink($('#share-exhibition'),url);
   }
   if (user?.username === show.owner) {
     $('.owner-actions').hidden = false;

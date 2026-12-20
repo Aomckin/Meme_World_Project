@@ -53,7 +53,7 @@ class GalleryTest {
     static void resetTestSchema(JdbcTemplate db) {
         assertThat(db.queryForObject("SELECT CONCAT(DATABASE(),':',@@port,':',CURRENT_USER())", String.class))
             .isEqualTo("world_java_test:13317:world@127.0.0.1");
-        for (String table : List.of("moderation_action", "artifact_report", "curation_request", "curation_hint", "exhibition_revision", "museum", "exhibit", "exhibition",
+        for (String table : List.of("pilot_feedback", "museum_style", "moderation_action", "artifact_report", "curation_request", "curation_hint", "exhibition_revision", "museum", "exhibit", "exhibition",
                 "media_job", "upload_attempt", "folder_entry", "collection_folder", "collection_tag", "collection_time",
                 "collection_entry", "artifact", "asset", "world_member", "world_registrar")) {
             db.update("DELETE FROM world_java_test." + table);
@@ -289,7 +289,13 @@ class GalleryTest {
         String settings = "{\"name\":\"月台\",\"intro\":\"末班车\",\"published\":true}";
         web.perform(get(path)).andExpect(status().isNotFound());
         web.perform(get(path).session(owner)).andExpect(jsonPath("$.published").value(false))
-            .andExpect(jsonPath("$.shows").isEmpty());
+            .andExpect(jsonPath("$.theme").value("linen")).andExpect(jsonPath("$.shows").isEmpty());
+        String themed=settings.replace("true}", "true,\"theme\":\"pine\"}");
+        web.perform(put("/api/museums/me").session(owner).header("X-World-Client","java-mvp")
+            .contentType("application/json").content(themed.replace("pine","unknown"))).andExpect(status().isUnprocessableEntity());
+        web.perform(get(path).session(other)).andExpect(status().isNotFound());
+        web.perform(put("/api/museums/me").session(owner).header("X-World-Client","java-mvp")
+            .contentType("application/json").content(themed)).andExpect(status().isOk());
         web.perform(get("/api/museums/operator").session(admin)).andExpect(status().isNotFound());
         web.perform(put("/api/museums/me").session(admin).header("X-World-Client","java-mvp")
             .contentType("application/json").content(settings)).andExpect(status().isForbidden());
@@ -297,8 +303,10 @@ class GalleryTest {
             .contentType("application/json").content(settings.replace("true", "\"true\""))).andExpect(status().isUnprocessableEntity());
         web.perform(put("/api/museums/me").session(owner).header("X-World-Client","java-mvp")
             .contentType("application/json").content(settings)).andExpect(status().isOk());
-        web.perform(get(path).session(other)).andExpect(jsonPath("$.shows").isEmpty());
-        web.perform(get("/api/museums")).andExpect(jsonPath("$[0].count").value(0)).andExpect(jsonPath("$[0].coverId").isEmpty());
+        // A client saving an older profile without a theme must not reset the resident's chosen theme.
+        web.perform(get(path).session(other)).andExpect(jsonPath("$.theme").value("pine")).andExpect(jsonPath("$.shows").isEmpty());
+        web.perform(get("/api/museums")).andExpect(jsonPath("$[0].theme").value("pine"))
+            .andExpect(jsonPath("$[0].count").value(0)).andExpect(jsonPath("$[0].coverId").isEmpty());
         web.perform(visibility(show,"publish",owner,1)).andExpect(status().isOk());
         web.perform(get(path)).andExpect(jsonPath("$.shows[0].coverId").value(art))
             .andExpect(content().string(org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("NOT_FOR_DISPLAY"))));

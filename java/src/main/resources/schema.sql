@@ -184,3 +184,24 @@ CREATE TABLE IF NOT EXISTS moderation_action (
   FOREIGN KEY (report_id) REFERENCES artifact_report(id),
   FOREIGN KEY (artifact_id) REFERENCES artifact(id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Existing museum profiles without a theme keep their original appearance.
+CREATE TABLE IF NOT EXISTS museum_style (
+  owner VARCHAR(32) PRIMARY KEY,
+  theme ENUM('linen','pine','dusk') NOT NULL,
+  FOREIGN KEY (owner) REFERENCES museum(owner) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS pilot_feedback (
+  id BIGINT PRIMARY KEY AUTO_INCREMENT,
+  author VARCHAR(32) NOT NULL,
+  category ENUM('IDEA','BUG','DISPUTE') NOT NULL,
+  detail VARCHAR(500) NOT NULL,
+  report_id BIGINT UNIQUE,
+  created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+  reply VARCHAR(500),
+  reviewer VARCHAR(32),
+  replied_at DATETIME(6),
+  INDEX feedback_owner(author,id),
+  FOREIGN KEY (report_id) REFERENCES artifact_report(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

@@ -7,6 +7,8 @@ const rooms = {
   local: ['LOCAL　／　PRIVATE ALBUM', '本机私藏', '图片和整理信息只留在这个浏览器。要办展，请先另行确认公开贡献。'],
   exhibitions: ['03　／　EXHIBITIONS', '主题展览', '挑几件收藏，写一段序言，让别人也能逛逛你的展墙。', '/api/exhibitions'],
   museums: ['04　／　MUSEUMS', '个人展馆', '从一位馆长的展馆出发，逛逛他们公开的展览。', '/api/museums'],
+  feedback: ['POST OFFICE　／　LETTERS', '我的反馈', '使用建议、故障和处理异议只交给馆员。公开作品的问题请在作品旁举报。', '/api/feedback'],
+  mail: ['REGISTRAR　／　LETTERS', '会员来信', '逐条回复使用反馈与异议。回复只交给来信人，不会更改原举报记录或作品状态。', '/api/admin/feedback'],
   reports: ['REPORTS　／　RECEIPTS', '我的举报', '仅显示你提交的举报。处理结果记录当时的决定，作品状态以当前馆藏为准。', '/api/reports'],
   review: ['REGISTRAR　／　REVIEW', '举报处理', '待处理的举报排在前面。逐条核对作品，处理理由将显示给这条举报的提交人。', '/api/admin/reports'],
   admin: ['05　／　REGISTRAR', '馆藏管理', '下架后暂停展示与下载，保留收藏和备注，恢复后重新开放。', '/api/admin/holdings'],
@@ -120,6 +122,9 @@ function selectRoom(next) {
   const inbox = $('#report-inbox');
   inbox.hidden = !user || room !== (user.admin ? 'admin' : 'public');
   inbox.textContent = user?.admin ? '举报处理' : '我的举报';
+  $('#feedback-inbox').hidden = !user || !(user.admin ? ['admin','review'] : ['public','reports']).includes(room);
+  $('#feedback-inbox').textContent = user?.admin ? '会员来信' : '我的反馈';
+  $('#write-feedback').hidden = room !== 'feedback';
   $('#tasks').replaceChildren();
   const [code, name, summary] = rooms[room];
   document.title = `${name} · 迷因世界`;
@@ -292,6 +297,7 @@ async function show(next) {
     if (room === 'exhibitions') return exhibitionList(items);
     if (room === 'museums') return museumList(items);
     if (room === 'reports' || room === 'review') return await showReports(items);
+    if (room === 'feedback' || room === 'mail') return showFeedback(items);
     if (room === 'admin') await showJobs();
     if (room === 'mine') return openDesk(items, await api('/api/collection/organization'));
     const ids = new Set(room === 'public' && user && !user.admin ? await api('/api/collection/ids') : []);
@@ -396,12 +402,14 @@ $('#login-form').onsubmit = event => {
     const {path,body} = account();
     const current = await api(path, 'POST', body);
     const exhibit = $('#exhibition-view')?.dataset.id;
+    const museum = $('#museum-title') && new URLSearchParams(location.search).get('museum');
     const target = pendingWork;
     const scroll = window.scrollY;
     curationSession?.postMessage('changed');
     login.close();
     setUser(current);
-    if (path === '/api/register' && !target) {
+    if (museum) return visitMuseum(museum);
+    if (path === '/api/register' && !exhibit) {
       await myMuseum();
       message('欢迎入住！先给展馆起个名字，或去公共馆藏挑一幅喜欢的作品。展馆默认不开放。');
       return;
@@ -457,8 +465,8 @@ form.elements.image.onchange = () => {
   const error = form.querySelector('[role=alert]');
   error.textContent = '';
   if (!file) return;
-  if (!['image/jpeg', 'image/png'].includes(file.type) || file.size > 8 * 1024 * 1024) {
-    error.textContent = '请选择不超过 8 MiB 的 PNG 或 JPEG 图片。';
+  if (!['image/jpeg', 'image/png', 'image/gif'].includes(file.type) || file.size > 8 * 1024 * 1024) {
+    error.textContent = '请选择不超过 8 MiB 的 PNG、JPEG 或 GIF 图片。';
     return;
   }
   preview.onerror = () => { error.textContent = '无法读取图片，请重新选择。'; };

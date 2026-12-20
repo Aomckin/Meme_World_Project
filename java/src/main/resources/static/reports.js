@@ -73,6 +73,7 @@ function openDecision(item,outcome) {
 
 async function showReports(items) {
   const review = room === 'review';
+  const linked = !review && items.some(item => item.outcome) ? new Set((await api('/api/feedback')).map(letter => letter.reportId)) : new Set();
   const pending = items.filter(item => !item.outcome).length;
   $('#count').textContent = `待处理 ${pending}　／　共 ${items.length} 条`;
   if (!items.length) {
@@ -92,6 +93,15 @@ async function showReports(items) {
     if (item.outcome) {
       card.querySelector('.reply').textContent = `处理理由：${item.reason}`;
       card.querySelector('.handled').textContent = `处理于 ${caseDate.format(new Date(item.handledAt))}`;
+      if (!review) {
+        const button = document.createElement('button');
+        button.className = 'dispute';
+        button.textContent = linked.has(item.id) ? '查看异议反馈' : '对结果有异议';
+        button.onclick = () => linked.has(item.id) ? run(button, () => show('feedback')) : writeLetter({report:item});
+        const actions = card.querySelector('.case-actions');
+        actions.replaceChildren(button);
+        actions.hidden = false;
+      }
     } else if (review) {
       card.querySelector('.case-actions').hidden = false;
       const link = card.querySelector('a');

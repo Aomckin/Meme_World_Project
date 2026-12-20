@@ -10,3 +10,21 @@
 #private-links { margin: 20px auto 30px; max-width: 640px; display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 12px; padding: 16px; border: 1px solid var(--line); background: var(--paper); }
 #private-links small { flex-basis: 100%; text-align: center; }
 #private-links button { font-size: .93rem; padding-inline: 12px; }
+#first-visit { width: 100%; padding: 8px 6px 20px; border-bottom: 1px solid var(--line); }
+#first-visit h2 { margin: 6px 0; }
+#first-visit p { color: var(--muted); margin-bottom: 14px; }
+#museum-form select { display: block; margin-top: 6px; width: 100%; background: #fffef9; border: 1px solid var(--line); color: var(--ink); padding: 9px; font: inherit; }
+[data-theme=pine] { --hall-base: #183e36; --hall-glow: #416759; --hall-trim: #ecd392; }
+[data-theme=dusk] { --hall-base: #202d48; --hall-glow: #48597c; --hall-trim: #f6b999; }
+.exhibition-heading[data-theme]:not([data-theme=linen]) {
+  max-width: none; padding: clamp(26px,5vw,56px) 18px;
+  color: #fffbed; background: radial-gradient(ellipse at 50% 120%,var(--hall-glow),transparent 75%),var(--hall-base);
+  outline: 1px solid var(--hall-trim); outline-offset: -8px;
+}
+.exhibition-heading[data-theme]:not([data-theme=linen]) :is(.eyebrow,.credit,.introduction,.share-note) { color: #faf0d8; }
+.exhibition-heading[data-theme]:not([data-theme=linen]) .eyebrow { color: var(--hall-trim); }
+.exhibition-heading[data-theme] .owner-actions { flex-wrap: wrap; }
+.exhibition-card[data-theme]:not([data-theme=linen]) .poster { background: var(--hall-base); border-bottom: 4px solid var(--hall-trim); color: var(--hall-trim); }
+#share-exhibition { margin-left: 14px; color: var(--gold); font-size: .9rem; }
+.share-note { flex-basis: 100%; margin: 8px auto; font-size: .88rem; color: var(--muted); }
+.share-note input { display: block; width: min(420px,100%); margin: 8px auto; padding: 8px; color: var(--ink); }

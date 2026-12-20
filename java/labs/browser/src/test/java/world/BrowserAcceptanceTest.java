@@ -379,12 +379,20 @@ class BrowserAcceptanceTest {
     }
 
     private void openHome(Page p,Page other,String name,String museum) {
-        p.click("#identity");p.waitForSelector("#edit-museum:visible");
+        p.click("#identity");p.waitForSelector("#edit-museum:visible");p.waitForFunction("!busy");
+        assertTrue(p.isHidden("#share-museum"));
+        assertTrue(p.isVisible("#next-visit:text-is('回到预览')"));
         assertEquals(404,other.request().get(ORIGIN+"/api/museums/"+name).status());
         p.click("#edit-museum");
         p.fill("#museum-form [name=name]",museum);
+        p.selectOption("#museum-form [name=theme]","pine");
+        assertEquals("pine",p.getAttribute(".exhibition-heading","data-theme"));
         p.check("#museum-form [name=published]");
         p.click("#save-museum");p.waitForSelector("#museum-title:text-is('"+museum+"')");
+        p.waitForFunction("!busy");
+        p.click("#share-museum");
+        p.waitForSelector(".share-note:has-text('本机地址')");
+        assertEquals(true,p.evaluate("document.documentElement.scrollWidth<=innerWidth"));
     }
 
     private void returnAndVisit(Page p,String me,String password,String ownMark,String otherMark,String host,String otherHome) {
@@ -409,6 +417,8 @@ class BrowserAcceptanceTest {
         p.waitForSelector("#museum-title:text-is('"+otherHome+"')");
         assertFalse(p.isVisible("#edit-museum"));
         assertFalse(p.isVisible("#private-links"));
+        assertEquals("pine",p.getAttribute(".exhibition-heading","data-theme"));
+        assertTrue(p.isVisible("#share-museum"));
         assertFalse(p.innerText("#exhibition-page").contains(otherMark));
     }
 
@@ -420,11 +430,15 @@ class BrowserAcceptanceTest {
         register(a,"#login","Lake_01",codes[0],passA);
         a.waitForSelector("#museum-label:has-text('仅自己可见')");
         assertEquals("lake_01",a.textContent("#identity"));
+        a.waitForSelector("#next-visit:text-is('去挑选作品')");
+        a.waitForFunction("!busy");
         picture(a,"new-home");
-        a.click("#private-links [data-go=public]");ready(a,2);
+        a.click("#next-visit");ready(a,2);
         a.click("#works [data-id='"+moon+"'] .collect");ready(a,1);
         String preview=residentDraft(a,"湖畔");
+        assertFalse(a.isVisible("#share-exhibition"));
         a.click("#publish-exhibition");a.waitForSelector("#withdraw-exhibition:visible");
+        a.click("#share-exhibition");a.waitForSelector(".share-note:has-text('本机地址')");
         b.navigate(ORIGIN+"/walk.html?exhibition="+preview+"#style=rouge");
         b.locator("[data-art='0']").evaluate("el=>el.click()");
         b.click("#walk-collect");
@@ -713,6 +727,29 @@ class BrowserAcceptanceTest {
         decide(admin,".dismiss","核对原图后未发现问题");
         a.click("#refresh");a.waitForSelector(".reply:has-text('未发现问题')");
         assertEquals("已驳回",a.textContent(".report-card strong"));
+        a.click(".dispute");
+        a.fill("#feedback-dialog textarea","请再核对 <b>合成图</b>");
+        a.click("#feedback-dialog .primary");
+        a.waitForSelector(".letter.pending");
+        assertTrue(list(b,"feedback").isEmpty());
+        admin.click("#feedback-inbox");
+        admin.waitForSelector(".letter.pending");
+        assertEquals(0,admin.locator(".letter b").count());
+        admin.click(".letter .answer");
+        admin.fill("#feedback-dialog textarea","已复核，原处理不变");
+        admin.click("#feedback-dialog .primary");
+        admin.waitForSelector(".letter .reply:has-text('已复核')");
+        a.click("#refresh");
+        a.waitForSelector(".letter .reply:has-text('已复核')");
+        a.click("#write-feedback");
+        a.selectOption("#feedback-kind select","BUG");
+        a.fill("#feedback-dialog textarea","开馆后第一次加载有点慢");
+        a.click("#feedback-dialog .primary");
+        a.waitForSelector(".letter.pending:has-text('第一次加载')");
+        assertTrue(list(b,"feedback").isEmpty());
+        assertEquals(true,a.evaluate("document.documentElement.scrollWidth<=innerWidth"));
+        assertEquals(1,list(admin,"admin/actions").size());
+        System.out.println("PASS member feedback: private dispute, reply, second letter, original decision retained");
         a.click("[data-room=public]");a.waitForSelector(".report-work");a.setViewportSize(1440,900);
         admin.click("[data-room=admin]");admin.waitForSelector("#works .record");
     }

@@ -74,7 +74,12 @@ class GalleryApi {
         var response = ResponseEntity.ok().cacheControl(CacheControl.noStore().cachePrivate())
             .contentType(thumb ? MediaType.IMAGE_PNG : MediaType.parseMediaType(media.mime()));
         if (variant.equals("download")) {
-            String suffix = media.mime().equals("image/png") ? ".png" : ".jpg";
+            String suffix = switch (media.mime()) {
+                case "image/png" -> ".png";
+                case "image/gif" -> ".gif";
+                case "image/jpeg" -> ".jpg";
+                default -> throw new IllegalStateException("Unknown media type: " + media.mime());
+            };
             response.header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=world-" + id + suffix);
         }
         // Always resolve current visibility in MySQL, even for hot previews.

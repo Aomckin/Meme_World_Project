@@ -8,6 +8,7 @@
   <script defer src="/account-form.js"></script>
   <script defer src="/world.js"></script>
   <script defer src="/reports.js"></script>
+  <script defer src="/feedback.js"></script>
   <script defer src="/exhibitions.js"></script>
   <link rel="stylesheet" href="/exhibitions.css">
   <script defer src="/museums.js"></script>
@@ -79,6 +80,8 @@
           <h2 id="count">正在开馆…</h2>
           <button id="manage-invites" class="text" hidden>会员邀请</button>
           <button id="report-inbox" class="text" hidden></button>
+          <button id="feedback-inbox" class="text" hidden></button>
+          <button id="write-feedback" hidden>写反馈</button>
           <button id="refresh" class="text" disabled>↻　刷新</button>
         </div>
         <noscript>请启用 JavaScript 后访问本馆。</noscript>
@@ -116,6 +119,23 @@
     <div class="row"><h3>待用邀请</h3><button class="text" id="refresh-invites">刷新</button></div>
     <div id="pending-invites"></div>
   </dialog>
+  <dialog id="feedback-dialog" aria-labelledby="feedback-heading">
+    <form class="case-form" autocomplete="off">
+      <div class="row"><h2 id="feedback-heading">写给馆员</h2><button type="button" class="close" aria-label="取消">×</button></div>
+      <p class="subject"></p>
+      <label id="feedback-kind">类型<select name="category"><option value="IDEA">使用建议</option><option value="BUG">使用故障</option><option value="DISPUTE">处理异议</option></select></label>
+      <label><span id="feedback-prompt">想告诉馆员什么？</span><textarea name="detail" rows="5" maxlength="500" required></textarea></label>
+      <small id="feedback-notice"></small>
+      <p role="alert"></p><button type="submit" class="primary">发送</button>
+    </form>
+  </dialog>
+  <template id="feedback-card">
+    <article class="report-card letter">
+      <div class="row"><small class="number"></small><strong></strong></div>
+      <h3></h3><p class="detail"></p><p class="reply"></p><small class="handled"></small>
+      <div class="case-actions" hidden><button class="answer primary">答复</button></div>
+    </article>
+  </template>
   <dialog id="report-dialog" aria-labelledby="report-heading">
     <form class="case-form" autocomplete="off">
       <div class="row"><h2 id="report-heading">举报公开作品</h2><button type="button" class="close" aria-label="取消">×</button></div>
@@ -208,7 +228,7 @@
       <div class="row"><h2 id="upload-title">贡献给公共馆藏</h2><button type="button" class="close" aria-label="关闭">×</button></div>
       <p id="local-origin" hidden>来自本机私藏。请另填公开标题。只提交这张原图和公开标题，私藏标题、标签和描述不会带出。本机副本会保留。</p>
       <label>公开标题<input name="title" required autofocus maxlength="120" autocomplete="off"></label>
-      <label id="public-picker">图片文件<input name="image" type="file" accept="image/png,image/jpeg" required><small>PNG / JPEG · 不超过 8 MiB、1200 万像素。选图不会上传。</small></label>
+      <label id="public-picker">图片文件<input name="image" type="file" accept="image/png,image/jpeg,image/gif" required><small>PNG / JPEG / GIF · 不超过 8 MiB、1200 万像素。GIF 最多 120 帧、累计 6000 万画布像素，预览显示首帧。选图不会上传。</small></label>
       <img id="preview" alt="本地预览" hidden>
       <p>新作品将公开标题、贡献者和原图（可能含位置等信息）。相同原件只加入我的收藏，沿用原有署名和标题。移除收藏不会撤回公开作品。</p>
       <label class="consent"><input name="consent" type="checkbox" required>我有权分享这张图片，并同意公开入藏。</label>
@@ -288,16 +308,22 @@
         <div class="eyebrow" id="museum-label"></div>
         <h1 id="museum-title"></h1><p class="credit" id="museum-credit"></p>
         <p class="introduction" id="museum-intro"></p>
-        <div class="owner-actions"><button id="edit-museum" hidden>编辑展馆</button></div>
+        <div class="owner-actions"><button id="edit-museum" hidden>编辑展馆</button><button id="share-museum" hidden>复制展馆链接</button></div>
       </div>
       <form id="museum-form" hidden>
         <label>展馆名称<input name="name" maxlength="60" required></label>
         <label>展馆简介<textarea name="intro" maxlength="600"></textarea></label>
+        <label>门厅主题<select name="theme"><option value="linen">亚麻白</option><option value="pine">松林绿</option><option value="dusk">暮色蓝</option></select></label>
+        <small>选择后可在上方预览。保存后访客才会看到，作品和画框保持原样。</small>
         <label class="consent"><input name="published" type="checkbox">开放展馆，加入展馆目录</label>
         <small>关馆只隐藏这间展馆，已公开的展览仍可单独访问。要停止展出，请在「主题展览」撤展。</small>
         <button class="primary" id="save-museum">保存展馆</button>
       </form>
       <div id="private-links" hidden>
+        <div id="first-visit" hidden>
+          <span class="eyebrow">FIRST EXHIBITION　／　我的第一场展</span>
+          <h2></h2><p></p><button type="button" class="primary" id="next-visit"></button>
+        </div>
         <small>只有你能看到这些入口。开放展馆不会公开你的收藏和私人草稿。</small>
         <button data-go="public">逛公共馆藏</button><button data-go="mine" class="primary">我的收藏</button><button data-go="local">本机私藏</button><button data-go="exhibitions">展览与草稿</button>
       </div>
@@ -363,6 +389,7 @@
         <p class="introduction"></p>
         <a id="enter-walk" hidden>入馆漫游　→</a>
         <a id="exhibition-link" target="_blank" rel="noopener" hidden>本场展览链接 ↗</a>
+        <button class="text" id="share-exhibition" hidden>复制展览链接</button>
         <div class="owner-actions" hidden>
           <button id="edit-exhibition">编辑展览</button>
           <button id="publish-exhibition" class="primary">公开展览</button>
