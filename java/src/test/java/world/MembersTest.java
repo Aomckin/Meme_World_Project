@@ -69,7 +69,7 @@ class MembersTest {
         web.perform(post("/api/logout").session(session).header("X-World-Client","java-mvp")).andExpect(status().isOk());
         assertThat(session.isInvalid()).isTrue();
         assertThat(db.queryForObject("SELECT invite_digest FROM world_member",String.class)).isEqualTo(Members.digest(ONE));
-        var fresh=new Members(db,passwords,"");
+        var fresh=new Members(db,passwords,"","demo","");
         var record=fresh.loadUserByUsername("MOON-CAT");
         assertThat(passwords.matches(PASS,record.getPassword())).isTrue();
         assertThatThrownBy(()->fresh.join("other",PASS,TWO,Instant.now())).isInstanceOf(Problem.class);
@@ -78,6 +78,40 @@ class MembersTest {
         web.perform(post("/api/login").header("X-World-Client","java-mvp").contentType("application/json")
             .content(json.writeValueAsBytes(new SessionApi.Login("Moon-Cat",PASS)))).andExpect(status().isOk())
             .andExpect(jsonPath("$.username").value("moon-cat"));
+    }
+
+    @Test void pilotRequiresItsOwnRegistrarAndRejectsDemoNamesAndStartupGrants() {
+        assertThatThrownBy(()->new Members(db,passwords,"","pilot","")).isInstanceOf(IllegalStateException.class);
+        db.update("INSERT INTO world_registrar(slot,username,password_hash) VALUES(1,?,?)","keeper",passwords.encode(PASS));
+        assertThatThrownBy(()->new Members(db,passwords,"","demo","")).isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(()->new Members(db,passwords,Members.digest(ONE),"pilot","")).isInstanceOf(IllegalStateException.class);
+        var app=new Members(db,passwords,"","pilot","");
+        var ticket=app.issue(Instant.now());
+        for (String name:List.of("Curator","visitor","OPERATOR","Keeper")) {
+            assertThatThrownBy(()->app.join(name,PASS,ticket.code(),Instant.now())).isInstanceOf(Problem.class);
+        }
+        assertThat(app.join("River",PASS,ticket.code(),Instant.now())).isEqualTo("river");
+        assertThat(app.pending(Instant.now())).isEmpty();
+        var other=app.issue(Instant.now());
+        var restarted=new Members(db,passwords,"","pilot","");
+        assertThatThrownBy(()->restarted.join("rock",PASS,other.code(),Instant.now())).isInstanceOf(Problem.class);
+        assertThat(restarted.loadUserByUsername("RIVER").getAuthorities()).extracting(Object::toString).containsExactly("ROLE_MEMBER");
+        assertThat(restarted.loadUserByUsername("KEEPER").getAuthorities()).extracting(Object::toString).containsExactly("ROLE_ADMIN");
+    }
+
+    @Test void onlyTwentyActivePilotInvitesAndNoRedemptionAfterRevocationOrExpiry() {
+        db.update("INSERT INTO world_registrar(slot,username,password_hash) VALUES(1,?,?)","keeper",passwords.encode(PASS));
+        var app=new Members(db,passwords,"","pilot","");
+        var now=Instant.now();
+        var revoked=app.issue(now);
+        app.revoke(revoked.id(),now);
+        assertThatThrownBy(()->app.join("rock",PASS,revoked.code(),now)).isInstanceOf(Problem.class);
+        var expiring=app.issue(now);
+        for(int i=1;i<20;i++) app.issue(now);
+        assertThatThrownBy(()->app.issue(now)).isInstanceOf(Problem.class);
+        assertThatThrownBy(()->app.join("rock",PASS,expiring.code(),now.plusSeconds(1800))).isInstanceOf(Problem.class);
+        assertThat(app.pending(now.plusSeconds(1800))).isEmpty();
+        assertThatThrownBy(()->members.issue(now)).isInstanceOf(Problem.class);
     }
 
     @Test void expiredInvitationsCannotBeUsed() {

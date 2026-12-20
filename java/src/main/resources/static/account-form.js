@@ -12,7 +12,7 @@ function accountForm(form, collecting) {
   function mode(join) {
     const save = collecting();
     fields.hidden = invitation.disabled = confirmation.disabled = !join;
-    if (demos) { demos.hidden = join; demos.open = false; }
+    if (demos) { demos.hidden = join || !demos.querySelector('small').textContent; demos.open = false; }
     title.textContent = join ? '接受邀请' : save ? '登录并收藏' : '登录本馆';
     toggle.textContent = join ? '已有账号，返回登录' : '我有邀请码';
     submit.textContent = (join ? '注册' : '登录') + (save ? '并收藏' : join ? '并进入我的展馆' : '');

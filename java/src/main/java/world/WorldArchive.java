@@ -15,28 +15,31 @@ final class WorldArchive {
     private static final ClassPathResource SCHEMA = new ClassPathResource("schema.sql");
     private static final String MAGIC = "Meme World / server / 1";
     // Foreign keys stay enabled during restore. New tables must be reviewed before changing the format.
-    private static final List<String> TABLES = List.of("world_member", "asset", "artifact", "collection_entry",
+    private static final List<String> TABLES = List.of("world_registrar", "world_member", "asset", "artifact", "collection_entry",
         "collection_time", "collection_tag", "collection_folder", "folder_entry", "exhibition", "exhibit",
         "upload_attempt", "media_job", "exhibition_revision", "curation_hint", "curation_request", "museum", "artifact_report", "moderation_action");
 
     static void run(String[] args) {
         try {
-            require(args.length == 3 || args.length == 4, "Expected archive backup|check|restore FILE [instance]");
-            Path file = Path.of(args[2]).toAbsolutePath().normalize();
-            if (args[1].equals("check")) { check(file); return; }
-            boolean restore = args[1].equals("restore");
-            require(restore || args[1].equals("backup"), "Unknown operation");
-            String instance = args.length == 4 ? args[3] : "main";
+            boolean initialize = args[0].equals("init-registrar");
+            require(args.length == 3 || (!initialize && args.length == 4), "Expected archive backup|check|restore FILE [instance] or init-registrar INSTANCE NAME");
+            Path file = initialize ? null : Path.of(args[2]).toAbsolutePath().normalize();
+            if (!initialize && args[1].equals("check")) { check(file); return; }
+            boolean restore = !initialize && args[1].equals("restore");
+            require(initialize || restore || args[1].equals("backup"), "Unknown operation");
+            String instance = initialize ? args[1] : args.length == 4 ? args[3] : "main";
             boolean test = instance.matches("browser-[0-9a-f]{32}");
+            boolean pilot = instance.equals("pilot");
             boolean recovered = instance.matches("copy-[a-z0-9][a-z0-9_-]{0,39}");
-            require(instance.equals("main") || test || recovered, "Invalid instance name");
+            require(instance.equals("main") || pilot || test || recovered, "Invalid instance name");
+            require(!initialize || pilot, "Registrar initialization requires an isolated pilot");
             require(!restore || recovered, "Restore is restricted to a new recovery instance");
             if (restore) check(file);
-            Path root = recovered ? RUNTIME.resolve(instance) : RUNTIME;
+            Path root = recovered || pilot ? RUNTIME.resolve(instance) : RUNTIME;
             Path mysql = root.resolve("java-mysql");
             Path media = root.resolve(test ? instance : "java-media");
-            int port = recovered ? 13318 : 13317;
-            String schema = test ? "world_java_test" : "world_java_demo";
+            int port = pilot ? 13319 : recovered ? 13318 : 13317;
+            String schema = pilot ? "world_java_pilot" : test ? "world_java_test" : "world_java_demo";
             var settings = new Properties();
             try (var in = Files.newInputStream(mysql.resolve("client.properties"))) { settings.load(in); }
             String url = "jdbc:mysql://127.0.0.1:" + port + "/" + schema
@@ -51,13 +54,30 @@ final class WorldArchive {
                         && "world@127.0.0.1".equals(row.getString(3)) && row.getString(4).equals(identity.getProperty("server-uuid")),
                         "Wrong MySQL instance");
                 }
-                if (restore) restore(db,media,file);
+                if (initialize) {
+                    ScriptUtils.executeSqlScript(db,SCHEMA);
+                    try (var rows = sql.executeQuery("SELECT EXISTS(SELECT 1 FROM world_registrar) OR EXISTS(SELECT 1 FROM world_member) OR EXISTS(SELECT 1 FROM artifact)")) {
+                        require(rows.next() && !rows.getBoolean(1),"Registrar already initialized or gallery is not empty; no changes made");
+                    }
+                    String name = Members.handle(args[2]);
+                    require(name != null && !Members.RESERVED.contains(name), "Invalid or reserved registrar name");
+                    // The launcher reads and confirms the password with masked input. Never pass it as a JVM argument.
+                    require(System.console()==null, "Use pilot.ps1 init from an interactive terminal");
+                    String password = new BufferedReader(new InputStreamReader(System.in,StandardCharsets.UTF_8)).readLine();
+                    require(Members.validNewPassword(password), "Use at least 12 characters and at most 72 UTF-8 bytes");
+                    try (var insert = db.prepareStatement("INSERT INTO world_registrar(slot,username,password_hash) VALUES(1,?,?)")) {
+                        insert.setString(1,name);
+                        insert.setString(2,new org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder().encode(password));
+                        insert.executeUpdate();
+                    }
+                    System.out.println("Registrar initialized. No demo logins available.");
+                } else if (restore) restore(db,media,file);
                 else backup(db,media,file);
             }
         } catch (Exception failure) {
             // Do not print JDBC diagnostics containing row data or credentials.
             String reason = failure.getClass() == IOException.class ? failure.getMessage() : failure.getClass().getSimpleName();
-            System.err.println("Archive operation failed: " + reason);
+            System.err.println("Offline operation failed: " + reason);
             System.exit(1);
         }
     }

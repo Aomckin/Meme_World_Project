@@ -1,8 +1,13 @@
 #requires -Version 7.0
-param([ValidateSet('start','stop','status')][string]$Action = 'status',
+param([ValidateSet('start','stop','status')][string]$Action = 'status', [switch]$Pilot,
       [ValidatePattern('^copy-[a-z0-9][a-z0-9_-]{0,39}$')][string]$Copy)
 $ErrorActionPreference = 'Stop'
 $runtime = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../.runtime'))
+if ($Pilot -and $Copy) { throw 'Choose a pilot or a recovery instance, not both.' }
+if ($Pilot) {
+    $runtime = Join-Path $runtime 'pilot'
+    if ((Test-Path -LiteralPath $runtime) -and (Get-Item -LiteralPath $runtime).LinkType) { throw 'Expected an independent pilot directory.' }
+}
 if ($Copy) {
     $runtime = Join-Path $runtime $Copy
     if (!(Test-Path -LiteralPath $runtime -PathType Container) -or (Get-Item -LiteralPath $runtime).LinkType) { throw 'Expected a real, reserved recovery directory.' }
@@ -15,7 +20,7 @@ $data = Join-Path $root 'data'
 $pidPath = Join-Path $root 'lab.pid'
 $cfg = Join-Path $root 'control.cnf'
 $props = Join-Path $root 'client.properties'
-$port = if ($Copy) { 13318 } else { 13317 }
+$port = if ($Pilot) { 13319 } elseif ($Copy) { 13318 } else { 13317 }
 function Get-LabProcess {
     if (!(Test-Path -LiteralPath $pidPath)) { return }
     $serverId = [int](Get-Content -LiteralPath $pidPath -Raw)
@@ -51,13 +56,15 @@ if (!(Test-Path -LiteralPath $data)) {
     $appPassword = [Convert]::ToHexString([Security.Cryptography.RandomNumberGenerator]::GetBytes(24))
     $stopPassword = [Convert]::ToHexString([Security.Cryptography.RandomNumberGenerator]::GetBytes(24))
     $init = Join-Path $root 'initialize.sql'
+    $schemas = if ($Pilot) { 'world_java_pilot' } else { 'world_java_demo','world_java_test' }
+    $grants = foreach ($schema in $schemas) {
+        "CREATE DATABASE $schema CHARACTER SET utf8mb4;"
+        "GRANT SELECT,INSERT,UPDATE,DELETE,CREATE,REFERENCES ON ``$($schema.Replace('_','\_'))``.* TO 'world'@'127.0.0.1';"
+    }
     @"
 ALTER USER 'root'@'localhost' ACCOUNT LOCK;
-CREATE DATABASE world_java_demo CHARACTER SET utf8mb4;
-CREATE DATABASE world_java_test CHARACTER SET utf8mb4;
 CREATE USER 'world'@'127.0.0.1' IDENTIFIED BY '$appPassword';
-GRANT SELECT,INSERT,UPDATE,DELETE,CREATE,REFERENCES ON ``world\_java\_demo``.* TO 'world'@'127.0.0.1';
-GRANT SELECT,INSERT,UPDATE,DELETE,CREATE,REFERENCES ON ``world\_java\_test``.* TO 'world'@'127.0.0.1';
+$($grants -join "`n")
 CREATE USER 'world_stop'@'127.0.0.1' IDENTIFIED BY '$stopPassword';
 GRANT SHUTDOWN ON *.* TO 'world_stop'@'127.0.0.1';
 "@ | Set-Content -LiteralPath $init -Encoding ascii

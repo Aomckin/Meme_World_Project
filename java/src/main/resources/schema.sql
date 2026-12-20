@@ -1,3 +1,11 @@
+-- Only the offline pilot initializer can provision the single registrar. No member promotion.
+CREATE TABLE IF NOT EXISTS world_registrar (
+  slot TINYINT PRIMARY KEY,
+  username VARCHAR(32) NOT NULL UNIQUE,
+  password_hash CHAR(60) CHARACTER SET ascii NOT NULL,
+  CHECK (slot=1)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
 -- A successful INSERT claims both the handle and a one-use invitation, or neither.
 -- Existing public demo identities remain separate; there is no client-selectable role.
 CREATE TABLE IF NOT EXISTS world_member (

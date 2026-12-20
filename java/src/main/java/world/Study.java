@@ -23,7 +23,12 @@ class Study {
     private final List<Piece> pieces;
     private String ticket;
 
-    Study(ObjectMapper mapper, @Value("${world.study.ticket:}") String ticket) throws IOException {
+    @org.springframework.beans.factory.annotation.Autowired
+    Study(ObjectMapper mapper, @Value("${world.study.ticket:}") String ticket, Members members) throws IOException {
+        this(mapper, members.pilot() ? "" : ticket);
+    }
+
+    Study(ObjectMapper mapper, String ticket) throws IOException {
         root = Path.of("../.runtime/java-study").toAbsolutePath().normalize();
         if (ticket.isEmpty()) {
             pieces = List.of();

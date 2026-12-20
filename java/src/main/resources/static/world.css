@@ -61,7 +61,12 @@ nav [aria-current] { color: white; border-color: #e3b879; }
 .bar { padding: 15px 0; border-top: 1px solid var(--ink); }
 .bar h2 { font-size: 1.2rem; }
 .bar { flex-wrap: wrap; }
-#report-inbox { margin-left: auto; color: var(--gold); }
+#report-inbox, #manage-invites { color: var(--gold); }
+#manage-invites, #manage-invites[hidden] + #report-inbox { margin-left: auto; }
+#invites > p, #invites > .primary { margin: 10px 0; }
+#new-invite { margin: 12px 0; padding: 14px; background: #e5ebdf; }
+#new-invite code { display: block; user-select: all; overflow-wrap: anywhere; padding: 8px 0; }
+#pending-invites .row { padding: 8px 0; border-top: 1px solid var(--line); font-size: .92rem; }
 .report-work { color: var(--muted); }
 .case-form { grid-template-columns: minmax(0,1fr); }
 .case-form select { display: block; width: 100%; padding: 9px; margin-top: 5px; font: inherit; color: inherit; background: #fffef9; border: 1px solid var(--line); }

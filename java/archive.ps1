@@ -4,7 +4,7 @@ param(
     [Parameter(Mandatory,Position=0)][ValidateSet('backup','check','restore','open')][string]$Action,
     [string]$File,
     [ValidatePattern('^[a-z0-9][a-z0-9_-]{0,39}$')][string]$Name,
-    [switch]$NoBrowser,
+    [switch]$NoBrowser, [switch]$Pilot,
     # Internal: the isolated recovery drill supplies an already built jar and an in-process assertion callback.
     [switch]$Drill, [scriptblock]$OnReady
 )
@@ -13,14 +13,20 @@ if ($Action -in 'restore','open' -and !$Name) { throw '请指定新的恢复馆�
 if ($Action -in 'restore','check' -and !$File) { throw '请提供 -File 备份文件路径。' }
 if ($Action -eq 'open' -and $File) { throw '打开恢复馆只需要 -Name。' }
 if ($Name -and $Name -cnotmatch '^[a-z0-9][a-z0-9_-]{0,39}$') { throw '恢复馆名称仅用小写字母、数字、下划线和短横线。' }
-if ($Drill -and (!$Name -or $Name -notmatch '^drill-[a-f0-9]{32}$')) { throw 'Drills require an isolated name.' }
+if ($Drill) {
+    if ($Pilot) {
+        if ((Split-Path (Split-Path $PSScriptRoot -Parent) -Leaf) -cnotmatch '^pilot-drill-[a-f0-9]{32}$') { throw 'Expected an isolated pilot drill.' }
+    } elseif (!$Name -or $Name -notmatch '^drill-[a-f0-9]{32}$') { throw 'Drills require an isolated name.' }
+}
 if ($OnReady -and !$Drill) { throw 'Only the recovery drill supplies a callback.' }
 $runtime = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../.runtime'))
-$instance = if ($Name) { "copy-$Name" } else { 'main' }
-$root = if ($Name) { Join-Path $runtime $instance } else { $runtime }
+if ($Pilot -and ($Name -or $Action -ne 'backup')) { throw '-Pilot is only for backing up the original pilot.' }
+$instance = if ($Pilot) { 'pilot' } elseif ($Name) { "copy-$Name" } else { 'main' }
+$root = if ($Name -or $Pilot) { Join-Path $runtime $instance } else { $runtime }
 $marker = Join-Path $root 'restored.ok'
-$dbArgs = if ($Name) { @('-Copy',$instance) } else { @() }
-$port = if ($Name) { 13318 } else { 13317 }
+# Keep a single -Pilot switch as an array; splatting a scalar string passes one character at a time.
+$dbArgs = @(if ($Pilot) { '-Pilot' } elseif ($Name) { '-Copy',$instance })
+$port = if ($Pilot) { 13319 } elseif ($Name) { 13318 } else { 13317 }
 if ($File) {
     $File = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($File)
     if ([IO.Path]::GetExtension($File) -ne '.mwworld') { throw '请选择 .mwworld 服务端备份文件。' }
@@ -54,7 +60,7 @@ try {
     }
     # Refuse live or already running instances, including a second recovery on the shared recovery ports.
     $listeners = [Net.NetworkInformation.IPGlobalProperties]::GetIPGlobalProperties().GetActiveTcpListeners().Port
-    if ($listeners -contains $port -or $listeners -contains 18013 -or (!$Name -and ($listeners -contains 8012 -or $listeners -contains 18012))) {
+    if ($listeners -contains $port -or $listeners -contains 18013 -or (!$Name -and ($listeners -contains 8012 -or $listeners -contains 18012 -or $listeners -contains 18014))) {
         throw '请先停止对应的展馆及其数据库，再进行离线操作。'
     }
     if ($Action -eq 'restore') {

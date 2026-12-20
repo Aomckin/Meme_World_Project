@@ -116,6 +116,7 @@ function selectRoom(next) {
   for (const id of ['shelves','desk-filters','pages','selection']) $('#'+id).replaceChildren();
   works.replaceChildren();
   $('#queue').hidden = room !== 'admin';
+  $('#manage-invites').hidden = room !== 'admin' || $('#gallery-mode').dataset.pilot !== 'true';
   const inbox = $('#report-inbox');
   inbox.hidden = !user || room !== (user.admin ? 'admin' : 'public');
   inbox.textContent = user?.admin ? '举报处理' : '我的举报';
@@ -307,6 +308,57 @@ async function show(next) {
   }
 }
 
+const invites = $('#invites');
+const invitationApi = '/api/admin/invitations';
+function forgetInvite() {
+  $('#new-invite').hidden = true;
+  $('#new-invite code').textContent = '';
+  $('#issue-invite').hidden = false;
+}
+function renderInvites(list) {
+  const rows = $('#pending-invites');
+  rows.replaceChildren();
+  if (!list.length) rows.textContent = '暂无待用邀请。';
+  for (const item of list) {
+    const row = document.createElement('div');
+    row.className = 'row';
+    const revoke = document.createElement('button');
+    revoke.textContent = '撤销';
+    revoke.onclick = () => run(revoke,async () => {
+      await api(`${invitationApi}/${item.id}`,'DELETE');
+      await refreshInvites();
+    });
+    const time = new Date(item.expiresAt).toLocaleTimeString('zh-CN');
+    row.append(`#${item.id.slice(0,8)} · ${time} 到期`,revoke);
+    rows.append(row);
+  }
+}
+async function refreshInvites() {
+  forgetInvite();
+  renderInvites(await api(invitationApi));
+}
+$('#manage-invites').onclick = event => run(event.currentTarget,async () => {
+  await refreshInvites();
+  invites.showModal();
+});
+$('#refresh-invites').onclick = event => run(event.currentTarget,refreshInvites);
+$('#issue-invite').onclick = event => run(event.currentTarget,async () => {
+  const issued = await api(invitationApi,'POST');
+  $('#new-invite strong').textContent = `邀请 #${issued.id.slice(0,8)} · 仅显示这一次`;
+  $('#new-invite code').textContent = issued.code;
+  $('#new-invite').hidden = false;
+  $('#issue-invite').hidden = true;
+  renderInvites(await api(invitationApi));
+});
+invites.querySelector('.close').onclick = () => { if (!busy) invites.close(); };
+invites.oncancel = event => { if (busy) event.preventDefault(); };
+invites.onclose = () => {
+  forgetInvite();
+  $('#pending-invites').replaceChildren();
+  invites.querySelector('[role=alert]').textContent = '';
+};
+window.addEventListener('pagehide',forgetInvite);
+
 for (const button of document.querySelectorAll('nav button')) {
   button.onclick = () => run(button, () => show(button.dataset.room));
 }
@@ -450,6 +502,14 @@ form.onsubmit = event => {
 };
 
 document.addEventListener('DOMContentLoaded', () => run($('#refresh'), async () => {
+  const mode = await api('/api/gallery-mode');
+  $('#gallery-mode').textContent = mode.pilot ? '独立内测馆 · ' : '本机演示馆 · ';
+  $('#gallery-mode').dataset.pilot = String(mode.pilot);
+  if (mode.hint) {
+    $('[data-demos] small').textContent = mode.hint;
+    $('[data-demos]').hidden = $('#login-form [data-registration]').hidden === false;
+    $('#demo-warning').hidden = false;
+  }
   setUser(await api('/api/me'));
   const params = new URLSearchParams(location.search);
   const id = params.get('exhibition');

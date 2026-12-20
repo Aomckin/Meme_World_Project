@@ -48,7 +48,7 @@ class Accounts {
                 .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
                 .requestMatchers(HttpMethod.POST, "/api/login").permitAll()
                 .requestMatchers(HttpMethod.POST, "/api/register").anonymous()
-                .requestMatchers(HttpMethod.GET, "/api/holdings", "/media/**", "/api/exhibitions", "/api/exhibitions/*",
+                .requestMatchers(HttpMethod.GET, "/api/gallery-mode", "/api/holdings", "/media/**", "/api/exhibitions", "/api/exhibitions/*",
                         "/api/museums", "/api/museums/*").permitAll()
                 .requestMatchers("/api/curation/**", "/api/collection", "/api/collection/**", "/api/reports", "/api/reports/**").hasRole("MEMBER")
                 .requestMatchers(HttpMethod.PUT, "/api/museums/me").hasRole("MEMBER")
@@ -89,6 +89,21 @@ class SessionApi {
     record Login(String username, String password) {}
     @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_EMPTY)
     record Account(String username, boolean admin, String recovery) {}
+
+    @GetMapping("/api/gallery-mode")
+    Map<String,Object> mode() {
+        if (members.pilot()) return Map.of("pilot",true);
+        return Map.of("pilot",false,"hint","演示账号请勿存放私人资料。curator / gallery-a　·　visitor / gallery-b　·　馆员 operator / gallery-ops");
+    }
+
+    @GetMapping("/api/admin/invitations")
+    java.util.List<Members.Invitation> pending() { return members.pending(java.time.Instant.now()); }
+
+    @PostMapping("/api/admin/invitations")
+    Members.Issued issue() { return members.issue(java.time.Instant.now()); }
+
+    @DeleteMapping("/api/admin/invitations/{id}")
+    void revoke(@PathVariable java.util.UUID id) { members.revoke(id,java.time.Instant.now()); }
 
     @GetMapping("/api/me")
     Account me(Authentication user) {
