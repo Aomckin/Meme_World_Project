@@ -4,6 +4,7 @@ const $ = selector => document.querySelector(selector);
 const rooms = {
   public: ['01　／　PUBLIC ARCHIVE', '公共馆藏', '每件原作只入藏一次，每个人都能留下自己的注解。', '/api/holdings'],
   mine: ['02　／　MY COLLECTION', '我的收藏', '勾选喜欢的作品，整理到收藏夹，或按选择顺序布置一场展。', '/api/collection'],
+  local: ['LOCAL　／　PRIVATE ALBUM', '本机私藏', '图片和整理信息只留在这个浏览器。要办展，请先另行确认公开贡献。'],
   exhibitions: ['03　／　EXHIBITIONS', '主题展览', '挑几件收藏，写一段序言，让别人也能逛逛你的展墙。', '/api/exhibitions'],
   museums: ['04　／　MUSEUMS', '个人展馆', '从一位馆长的展馆出发，逛逛他们公开的展览。', '/api/museums'],
   admin: ['05　／　REGISTRAR', '馆藏管理', '下架后暂停展示与下载，保留收藏和备注，恢复后重新开放。', '/api/admin/holdings'],
@@ -93,7 +94,7 @@ function setUser(current) {
   identity.title = user && !user.admin ? `进入 ${user.username} 的展馆` : '';
   $('#session').textContent = user ? '退出' : '登录';
   $('#session').disabled = false;
-  $('[data-room=mine]').hidden = !user || user.admin;
+  $('[data-room=mine]').hidden = $('[data-room=local]').hidden = !user || user.admin;
   $('[data-room=admin]').hidden = !user?.admin;
   $('#contribute').textContent = user ? '＋　贡献作品' : '登录后贡献作品';
   $('#contribute').disabled = false;
@@ -101,7 +102,10 @@ function setUser(current) {
 
 function selectRoom(next) {
   clearTimeout(thumbnailTimer);
+  if (room === 'local') leaveLocal();
   room = next;
+  $('main').classList.toggle('local-shelf', room === 'local');
+  $('#local-add').hidden = room !== 'local';
   document.querySelector('main').classList.toggle('my-desk', room === 'mine');
   $('#shelves').hidden = room !== 'mine';
   for (const id of ['shelves','desk-filters','pages','selection']) $('#'+id).replaceChildren();
@@ -116,7 +120,7 @@ function selectRoom(next) {
   galleryMode(false);
   if (location.search || location.hash) history.replaceState(null, '', '/');
   $('#open-curation').hidden = $('#new-exhibition').hidden = room !== 'exhibitions' || !user || user.admin;
-  $('#contribute').hidden = !!user?.admin || room === 'exhibitions' || room === 'museums';
+  $('#contribute').hidden = !!user?.admin || !['public','mine'].includes(room);
   for (const button of document.querySelectorAll('nav button')) {
     if (button.dataset.room === room) button.setAttribute('aria-current', 'page');
     else button.removeAttribute('aria-current');
@@ -279,6 +283,7 @@ async function showJobs() {
 async function show(next) {
   selectRoom(next);
   try {
+    if (room === 'local') return await openLocal();
     const items = await api(rooms[room][3]);
     if (room === 'exhibitions') return exhibitionList(items);
     if (room === 'museums') return museumList(items);
@@ -361,7 +366,22 @@ $('#login-form').onsubmit = event => {
 $('#contribute').onclick = () => {
   if (!busy) (user ? upload : login).showModal();
 };
+// Private fields never enter the contribution form. A new public title and explicit consent are required.
+let localOffer;
+function offerLocal(picture, owner) {
+  clearPreview();
+  form.reset();
+  localOffer = {picture,owner};
+  $('#local-origin').hidden = false;
+  $('#public-picker').hidden = form.elements.image.disabled = true;
+  preview.src = URL.createObjectURL(picture);
+  preview.hidden = submit.disabled = false;
+  upload.showModal();
+}
 function clearPreview() {
+  localOffer = null;
+  $('#local-origin').hidden = true;
+  $('#public-picker').hidden = form.elements.image.disabled = false;
   preview.onload = preview.onerror = null;
   if (preview.src) URL.revokeObjectURL(preview.src);
   preview.removeAttribute('src');
@@ -370,7 +390,10 @@ function clearPreview() {
   form.elements.consent.checked = false;
   requestId = null;
 }
-form.elements.title.oninput = () => { requestId = null; };
+form.elements.title.oninput = () => {
+  requestId = null;
+  if (localOffer) form.elements.consent.checked = false;
+};
 form.elements.image.onchange = () => {
   clearPreview();
   const file = form.elements.image.files[0];
@@ -400,15 +423,26 @@ form.onsubmit = event => {
     if (!title) throw new Error('请填写作品标题。');
     const body = new FormData();
     body.set('title', title);
-    body.set('image', form.elements.image.files[0]);
+    const source = localOffer;
+    if (source) {
+      const current = await api('/api/me');
+      if (current?.username !== source.owner || current.admin) {
+        upload.close();
+        setUser(current);
+        selectRoom('public');
+        throw new Error('登录状态已改变，未上传。请刷新后重新确认。');
+      }
+      if (!form.elements.consent.checked || form.elements.title.value.trim() !== title) return;
+      body.set('image', source.picture, source.picture.type === 'image/png' ? 'artwork.png' : 'artwork.jpg');
+    } else body.set('image', form.elements.image.files[0]);
     body.set('destination', 'public');
     // A retry after a lost response must reuse the same key and original data.
     requestId ??= crypto.randomUUID();
     body.set('requestId', requestId);
     const {artifactId, matched} = await api('/api/contributions', 'POST', body);
     upload.close();
-    await show('mine');
-    message(`${matched ? '已匹配馆藏' : '公开入藏成功'} #${artifactId}，已加入我的收藏。`);
+    if (!source) await show('mine');
+    message(`${matched ? '已匹配馆藏' : '公开入藏成功'} #${artifactId}，已加入我的收藏。${source ? '本机副本与整理信息仍保留在这里。' : ''}`);
   });
 };
 

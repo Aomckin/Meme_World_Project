@@ -55,7 +55,15 @@ pwsh -NoProfile -File java/verify.ps1 -Browser -Study
 
 [verify.ps1](verify.ps1) 不应并行执行。**馆藏与展览集成测试在每个用例前后清空 `world_java_test` 的十六张实验表**，先断言库名、端口和测试身份；不清空 `world_java_demo`。Edge 模式占用 `18012`，仅向测试库贡献合成图，媒体写到独立的 `.runtime/browser-*`。[常规浏览器回归](labs/browser/src/test/java/world/BrowserAcceptanceTest.java)把自制图片的截图放在 `java/labs/browser/target/`；[私展回归](labs/browser/src/test/java/world/PrivateWalkTest.java)仅用已有快照，不截图。回归使用临时真实 Redis 进程，测后关闭。Playwright、SQLite JDBC、测试 Redis 不打入应用包。
 
-`-Browser` 为生成 240 件自制作品，仅在此次 `18012` 测试进程将每账号上传额度设为 300 次/分钟。普通服务和独立策展回归仍默认 30 次/分钟。测试图和私人试展无关。
+`-Browser` 覆盖同账号 240 件自制作品的工作台，以及另一个账号从本机私藏确认贡献的独立原件。仅在此次 `18012` 测试进程将每账号上传额度设为 300 次/分钟。普通服务和独立策展回归仍默认 30 次/分钟。测试图和私人试展无关。
+
+## 本机私藏的边界
+
+[本机私藏](src/main/resources/static/local.js)仅向普通会员展示。使用当前来源的 IndexedDB `world-local-album`，`pictures` 以 `(owner,id)` 为键，按当前登录名索引读取。每次进入或手动刷新读出该账号的记录，在内存中过滤，每页显示 12 张；原图是 Blob，预览与单张导出用临时 URL。提交本地事务成功才提示保存，旧页面的编辑和移除会比对记录版本。浏览器禁用存储或容量不足时不转为上传，不保证清理站点数据后可恢复。
+
+私藏没有服务端接口、不写 MySQL、不发查重请求。只有单独输入公开标题并授权后，[贡献表单](src/main/resources/static/world.js)才复核当前登录身份，复用 `POST /api/contributions`。字段只有 `requestId`、`destination=public`、`title`、`image`，上传文件名固定为 `artwork.png` 或 `artwork.jpg`。原件按字节保留，可能含元数据。发表不自动移除本机记录，私藏不会进入账号收藏整理索引、布展选图或委托接口。
+
+账号只隔离常规界面，不抵御同一浏览器配置、同源脚本或设备使用者直接访问站点数据。开发测试与普通开馆端口不同，私藏不互通。浏览器站点数据不在服务端备份范围；没有自动接管旧站点的 IndexedDB。
 
 ## 收藏工作台的边界
 

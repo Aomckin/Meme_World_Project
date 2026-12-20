@@ -433,6 +433,128 @@ class BrowserAcceptanceTest {
         System.out.println("PASS invited residents: signup at home and in walk, shared work, private edits, logout and return, mutual visits");
     }
 
+    private void loginToShelf(Page p,String name,String password,int count) {
+        p.click("#session");
+        p.fill("#login [name=username]",name);
+        p.fill("#login [name=password]",password);
+        p.click("#login .primary");
+        p.waitForSelector("#identity:text-is('"+name+"')");ready(p,2);
+        p.click("[data-room=local]");ready(p,count);
+        p.waitForSelector("#local-owner:has-text('"+name+"')");
+    }
+
+    private void saveLocal(Page p,byte[] data,String title,int count) {
+        p.click("#local-add");
+        p.setInputFiles("#local-picker input",new FilePayload("private-name.png","image/png",data));
+        p.waitForSelector("#local-preview:visible");
+        p.fill("#local-editor [name=title]",title);
+        p.press("#local-editor [name=title]","Enter");
+        ready(p,count);
+    }
+
+    private void localAlbum(Page p,Page admin) throws Exception {
+        assertFalse(p.isVisible("[data-room=local]"));
+        assertFalse(admin.isVisible("[data-room=local]"));
+        loginToShelf(p,"visitor","gallery-b",0);
+        var original=Drawings.sunset(729);
+        var http=new ArrayList<String>();
+        java.util.function.Consumer<Request> listen=r->{if(r.url().startsWith("http")) http.add(r.method()+" "+r.url());};
+        p.onRequest(listen);
+        p.context().setOffline(true);
+        try {
+            p.click("#local-add");
+            p.setInputFiles("#local-picker input",new FilePayload("invalid.png","image/png",new byte[]{0,1,2}));
+            p.waitForSelector("#local-editor [role=alert]:visible");
+            assertTrue(p.isDisabled("#local-editor .primary"));
+            p.click("#local-editor .close");
+            saveLocal(p,Drawings.moon(),"月光下的站台",1);
+            saveLocal(p,Drawings.forest(),"松林来信",2);
+            saveLocal(p,original,"备用小稿",3);
+            var first=p.locator("#works article").first();
+            first.locator(".local-edit").click();
+            p.fill("#local-editor [name=title]","留在本机的落日");
+            p.fill("#local-editor [name=tags]","远行，海边,远行");
+            p.fill("#local-editor [name=description]","下一趟车到站之前，记下这片天空。");
+            p.click("#local-editor .primary");ready(p,3);
+            assertEquals(2,first.locator(".personal span").count());
+            p.setViewportSize(1440,900);picture(p,"local-album");
+            p.setViewportSize(375,812);picture(p,"local-album-mobile");
+            for (String query:List.of("落日","海边","下一趟")) {
+                p.fill("#local-search",query);ready(p,1);
+                assertEquals("留在本机的落日",p.textContent("#works h3"));
+            }
+            p.fill("#local-search","不匹配");ready(p,0);
+            p.fill("#local-search","远行");ready(p,1);
+            p.click("#works .frame");p.waitForSelector("#local-view img:visible");
+            p.keyboard().press("Escape");
+            var export=p.waitForDownload(()->p.click(".local-export"));
+            assertArrayEquals(original,java.nio.file.Files.readAllBytes(export.path()));
+            p.click(".local-share button");
+            assertTrue(p.inputValue("#upload [name=title]").isEmpty());
+            p.fill("#upload [name=title]","取消贡献");
+            p.press("#upload [name=title]","Enter");
+            assertTrue(p.isVisible("#upload"));
+            p.check("#upload [name=consent]");p.click("#upload .close");
+            p.fill("#local-search","松林");p.click(".local-delete");ready(p,0);
+            p.click("#refresh");ready(p,2);
+            assertTrue(http.isEmpty(),http.toString());
+        } finally {
+            p.context().setOffline(false);
+            p.offRequest(listen);
+        }
+        assertEquals(2,list(p,"holdings").size());
+        p.reload();ready(p,2);
+        p.click("[data-room=local]");p.waitForSelector("#local-search");ready(p,2);
+        assertTrue(p.textContent("#works").contains("下一趟"));
+        var other=p.context().newPage();
+        other.navigate(ORIGIN);other.click("[data-room=local]");other.waitForSelector(".local-export");
+        other.locator(".local-edit").first().click();
+        other.fill("#local-editor [name=title]","旧页面的修改");
+        p.locator(".local-edit").first().click();
+        p.fill("#local-editor [name=title]","第二次修改的落日");
+        p.click("#local-editor .primary");p.waitForSelector("#works h3:text-is('第二次修改的落日')");
+        other.click("#local-editor .primary");
+        other.waitForSelector("#local-editor [role=alert]:has-text('另一页')");
+        p.click("#session");ready(p,2);
+        other.waitForSelector("#session:text-is('登录')");
+        assertFalse(other.textContent("body").contains("下一趟"));other.close();
+        loginToShelf(p,"curator","gallery-a",0);
+        assertFalse(p.textContent("body").contains("下一趟"));
+        p.click("#session");ready(p,2);
+        loginToShelf(p,"visitor","gallery-b",2);
+        p.fill("#local-search","海边");ready(p,1);
+        p.click(".local-share button");
+        assertFalse(p.isChecked("#upload [name=consent]"));
+        assertTrue(p.inputValue("#upload [name=title]").isEmpty());
+        p.fill("#upload [name=title]","橙色天空");
+        p.check("#upload [name=consent]");
+        p.evaluate("""
+            () => { const original=window.fetch; window.fetch=function(url,init){
+              if(url==='/api/contributions') {
+                const data=init.body;
+                window.shelfFields=[...data.keys()].sort().join(',')+';'+data.get('image').name+';'+data.get('title')+';'+data.get('destination');
+              }
+              return original.apply(this,arguments);
+            }; }
+            """);
+        var response=p.waitForResponse(ORIGIN+"/api/contributions",()->p.click("#upload .primary"));
+        assertTrue(response.ok());
+        assertEquals("destination,image,requestId,title;artwork.png;橙色天空;public",p.evaluate("shelfFields"));
+        var receipt=JsonParser.parseString(response.text()).getAsJsonObject();
+        assertFalse(receipt.get("matched").getAsBoolean());
+        String id=receipt.get("artifactId").getAsString();
+        assertArrayEquals(original,p.request().get(ORIGIN+"/media/"+id+"/original").body());
+        p.waitForSelector("#message:has-text('本机副本')");
+        assertTrue(p.textContent("#works").contains("下一趟"));
+        assertTrue(list(p,"collection").toString().contains("橙色天空"));
+        assertFalse(list(p,"collection").toString().contains("下一趟"));
+        p.click(".local-delete");ready(p,0);
+        p.click("#refresh");ready(p,1);
+        assertTrue(list(p,"holdings").toString().contains("橙色天空"));
+        assertTrue(list(p,"collection").toString().contains("橙色天空"));
+        System.out.println("PASS local album: offline zero HTTP, byte-exact export, separate identities, tab logout, explicit public copy, independent removal");
+    }
+
     private void manyWorks(Page p) throws Exception {
         for (int i=1;i<=238;i++) {
             var data=FormData.create().set("title","晚霞习作 "+i).set("destination","public")
@@ -526,6 +648,14 @@ class BrowserAcceptanceTest {
             assertEquals(401,b.request().get(ORIGIN+"/api/me").status());
             studyHasNoCollectionControls(browser,art);
             invitedResidents(browser,moon);
+            try (var shared=browser.newContext(new Browser.NewContextOptions().setLocale("zh-CN").setViewportSize(375,812))) {
+                shared.onPage(tab -> tab.onPageError(errors::add));
+                shared.setDefaultTimeout(18000);
+                var shelf=shared.newPage();
+                shelf.onDialog(Dialog::accept);
+                shelf.navigate(ORIGIN);ready(shelf,2);
+                localAlbum(shelf,admin);
+            }
             manyWorks(a);
             assertTrue(errors.isEmpty(),errors.toString());
             System.out.println("PASS Edge "+browser.version()+": collections, suspensions, 5 room styles, museums, withdrawals, narrow screens");

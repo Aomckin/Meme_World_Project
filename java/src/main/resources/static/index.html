@@ -15,6 +15,8 @@
   <link rel="stylesheet" href="/curation.css">
   <script defer src="/desk.js"></script>
   <link rel="stylesheet" href="/desk.css">
+  <script defer src="/local.js"></script>
+  <link rel="stylesheet" href="/local.css">
 </head>
 <body>
   <header>
@@ -23,6 +25,7 @@
       <nav aria-label="展馆导航">
         <button data-room="public" aria-current="page">公共馆藏</button>
         <button data-room="mine" hidden>我的收藏</button>
+        <button data-room="local" hidden>本机私藏</button>
         <button data-room="exhibitions">主题展览</button>
         <button data-room="museums">个人展馆</button>
         <button data-room="admin" hidden>馆藏管理</button>
@@ -37,6 +40,7 @@
         <h1 id="title">公共馆藏</h1>
         <p id="summary">每件原作只入藏一次，每个人都能留下自己的注解。</p>
         <button class="primary" id="contribute" disabled>＋　贡献作品</button>
+        <button class="primary" id="local-add" hidden disabled>＋　仅存本机</button>
         <button class="primary" id="new-exhibition" hidden>新建展览</button>
         <button id="open-curation" aria-haspopup="dialog" aria-controls="curation-dialog" hidden>朝汐策展</button>
         <a id="study-link" href="/walk.html?study" hidden>私人试展　·　200 件 →</a>
@@ -114,12 +118,46 @@
       </details>
     </form>
   </dialog>
+  <template id="local-tools">
+    <div class="local-tools">
+      <label><input type="search" id="local-search" placeholder="在本机搜标题、标签或描述" aria-label="检索本机私藏" autocomplete="off" spellcheck="false"></label>
+      <small><b id="local-owner"></b>不是加密备份。清除站点数据、浏览器回收空间或关闭隐私窗口可能丢失私藏，请另存原图。</small>
+    </div>
+  </template>
+  <template id="local-card">
+    <article>
+      <button class="frame" type="button"><img alt=""></button>
+      <div class="caption">
+        <div class="row"><small class="number"></small><small class="size"></small></div>
+        <h3></h3><div class="personal"></div><p class="credit"></p>
+        <div class="links"><a class="local-export" download>导出原图 ↓</a><button class="local-edit text">编辑</button><button class="local-delete text">移除</button></div>
+      </div>
+      <div class="local-share"><small>本机副本</small><button>贡献到公共馆藏…</button></div>
+    </article>
+  </template>
+  <dialog id="local-editor" aria-labelledby="local-heading">
+    <form method="dialog" autocomplete="off" spellcheck="false">
+      <div class="row"><h2 id="local-heading">仅存本机</h2><button type="button" class="close" aria-label="关闭">×</button></div>
+      <label id="local-picker">选择图片<input name="image" type="file" accept="image/png,image/jpeg" required><small>PNG / JPEG · 最多 8 MiB、1200 万像素</small></label>
+      <img id="local-preview" alt="本机预览" hidden>
+      <label>私藏标题<input name="title" maxlength="120" required></label>
+      <label>私人标签<input name="tags" placeholder="用逗号分隔，如：夜晚，旅行" maxlength="240"></label>
+      <label>私人描述<textarea name="description" rows="3" placeholder="记下你喜欢它的原因" maxlength="1000"></textarea></label>
+      <small>只保存在当前浏览器，不上传、不跨设备同步。请保留自己的原文件。</small>
+      <p role="alert"></p>
+      <button class="primary" type="submit" disabled>仅存本机</button>
+    </form>
+  </dialog>
+  <dialog id="local-view" aria-labelledby="local-view-title">
+    <div class="row"><h2 id="local-view-title"></h2><button class="close" aria-label="关闭">×</button></div>
+    <img alt="本机原图">
+  </dialog>
   <dialog id="upload" aria-labelledby="upload-title">
     <form id="upload-form" method="dialog">
       <div class="row"><h2 id="upload-title">贡献给公共馆藏</h2><button type="button" class="close" aria-label="关闭">×</button></div>
-      <label>作品标题<input name="title" required autofocus></label>
-      <label>图片文件<input name="image" type="file" accept="image/png,image/jpeg" required></label>
-      <small>PNG / JPEG · 不超过 8 MiB、1200 万像素。选图不会上传。</small>
+      <p id="local-origin" hidden>来自本机私藏。请另填公开标题。只提交这张原图和公开标题，私藏标题、标签和描述不会带出。本机副本会保留。</p>
+      <label>公开标题<input name="title" required autofocus maxlength="120" autocomplete="off"></label>
+      <label id="public-picker">图片文件<input name="image" type="file" accept="image/png,image/jpeg" required><small>PNG / JPEG · 不超过 8 MiB、1200 万像素。选图不会上传。</small></label>
       <img id="preview" alt="本地预览" hidden>
       <p>新作品将公开标题、贡献者和原图（可能含位置等信息）。相同原件只加入我的收藏，沿用原有署名和标题。移除收藏不会撤回公开作品。</p>
       <label class="consent"><input name="consent" type="checkbox" required>我有权分享这张图片，并同意公开入藏。</label>
@@ -210,7 +248,7 @@
       </form>
       <div id="private-links" hidden>
         <small>只有你能看到这些入口。开放展馆不会公开你的收藏和私人草稿。</small>
-        <button data-go="public">逛公共馆藏</button><button data-go="mine" class="primary">我的收藏</button><button data-go="exhibitions">展览与草稿</button>
+        <button data-go="public">逛公共馆藏</button><button data-go="mine" class="primary">我的收藏</button><button data-go="local">本机私藏</button><button data-go="exhibitions">展览与草稿</button>
       </div>
       <h2>正在展出</h2><div class="museum-shows"></div>
     </section>
