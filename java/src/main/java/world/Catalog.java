@@ -18,7 +18,7 @@ class Artifact {
 interface Catalog extends BaseMapper<Artifact> {
     record Card(long id, String title, String contributor, int width, int height, boolean thumbnailReady) {}
     record Entry(long id, String title, String contributor, int width, int height, boolean thumbnailReady, String note,
-                 String description, String scene, String mood) {}
+                 String description, String scene, String mood, String collectedAt) {}
     record Media(String original, String mime, String thumbnail) {}
     record Listing(long id, String title, boolean active) {}
 
@@ -29,10 +29,20 @@ interface Catalog extends BaseMapper<Artifact> {
     @Select("SELECT " + COLUMNS + FROM + "WHERE a.active ORDER BY a.id DESC")
     List<Card> holdings();
 
-    @Select("SELECT " + COLUMNS + ", c.note, COALESCE(h.description,''), COALESCE(h.scene,''), COALESCE(h.mood,'')" + FROM +
+    @Select("SELECT " + COLUMNS + ", c.note, COALESCE(h.description,''), COALESCE(h.scene,''), COALESCE(h.mood,''), " +
+            "DATE_FORMAT(t.collected_at,'%Y-%m-%dT%H:%i:%s.%fZ')" + FROM +
             "JOIN collection_entry c ON c.artifact_id=a.id LEFT JOIN curation_hint h " +
-            "ON h.username=c.username AND h.artifact_id=c.artifact_id WHERE a.active AND c.username=#{user} ORDER BY a.id DESC")
+            "ON h.username=c.username AND h.artifact_id=c.artifact_id LEFT JOIN collection_time t " +
+            "ON t.username=c.username AND t.artifact_id=c.artifact_id WHERE a.active AND c.username=#{user} " +
+            "ORDER BY t.collected_at DESC,a.id DESC")
     List<Entry> collection(String user);
+
+    @Select("SELECT c.artifact_id FROM collection_entry c JOIN artifact a ON a.id=c.artifact_id WHERE c.username=#{user} AND a.active")
+    List<Long> savedIds(String user);
+
+    @Select("SELECT x.artifact_id FROM exhibition e JOIN exhibit x ON e.id=x.exhibition_id " +
+            "WHERE e.published AND e.id=#{show} AND x.artifact_id=#{id} FOR SHARE")
+    Long publicExhibit(long show, long id);
 
     @Select("SELECT s.object_key, s.mime, j.output_key" + FROM + "WHERE a.id=#{id} AND a.active")
     Media media(long id);
@@ -46,8 +56,17 @@ interface Catalog extends BaseMapper<Artifact> {
     @Select("SELECT id FROM artifact WHERE id=#{id} AND active FOR UPDATE")
     Long lockActive(long id);
 
-    @Insert("INSERT INTO collection_entry(username,artifact_id) VALUES(#{user},#{id}) ON DUPLICATE KEY UPDATE note=note")
-    void collect(String user, long id);
+    // Both contribution and collection already hold the artifact lock. Only timestamp a new relation.
+    @Insert("INSERT INTO collection_entry(username,artifact_id) SELECT #{user},a.id FROM artifact a " +
+            "LEFT JOIN collection_entry c ON c.username=#{user} AND c.artifact_id=a.id WHERE a.id=#{id} AND c.artifact_id IS NULL")
+    int addEntry(String user, long id);
+
+    @Insert("INSERT INTO collection_time(username,artifact_id) VALUES(#{user},#{id})")
+    void stamp(String user, long id);
+
+    default void collect(String user, long id) {
+        if (addEntry(user, id) == 1) stamp(user, id);
+    }
 
     @Update("UPDATE collection_entry c JOIN artifact a ON a.id=c.artifact_id SET c.note=#{note} " +
             "WHERE c.username=#{user} AND c.artifact_id=#{id} AND a.active")

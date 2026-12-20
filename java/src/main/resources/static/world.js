@@ -3,7 +3,7 @@
 const $ = selector => document.querySelector(selector);
 const rooms = {
   public: ['01　／　PUBLIC ARCHIVE', '公共馆藏', '每件原作只入藏一次，每个人都能留下自己的注解。', '/api/holdings'],
-  mine: ['02　／　MY COLLECTION', '我的收藏', '备注仅自己可见。移除收藏不会撤回公共作品。', '/api/collection'],
+  mine: ['02　／　MY COLLECTION', '我的收藏', '勾选喜欢的作品，整理到收藏夹，或按选择顺序布置一场展。', '/api/collection'],
   exhibitions: ['03　／　EXHIBITIONS', '主题展览', '挑几件收藏，写一段序言，让别人也能逛逛你的展墙。', '/api/exhibitions'],
   museums: ['04　／　MUSEUMS', '个人展馆', '从一位馆长的展馆出发，逛逛他们公开的展览。', '/api/museums'],
   admin: ['05　／　REGISTRAR', '馆藏管理', '下架后暂停展示与下载，保留收藏和备注，恢复后重新开放。', '/api/admin/holdings'],
@@ -19,6 +19,15 @@ let room = 'public';
 let requestId;
 let busy = false;
 let thumbnailTimer;
+let pendingWork;
+
+function askToCollect(item) {
+  if (busy) return;
+  pendingWork = item.artifactId;
+  $('#login-intent').textContent = `登录后收藏《${item.title}》，并在这里继续看展。`;
+  $('#login-form .primary').textContent = '登录并收藏';
+  login.showModal();
+}
 
 function message(text, error = false) {
   const status = $('#message');
@@ -89,6 +98,9 @@ function setUser(current) {
 function selectRoom(next) {
   clearTimeout(thumbnailTimer);
   room = next;
+  document.querySelector('main').classList.toggle('my-desk', room === 'mine');
+  $('#shelves').hidden = room !== 'mine';
+  for (const id of ['shelves','desk-filters','pages','selection']) $('#'+id).replaceChildren();
   works.replaceChildren();
   $('#queue').hidden = room !== 'admin';
   $('#tasks').replaceChildren();
@@ -134,7 +146,7 @@ function management(item) {
   return card;
 }
 
-function editor(item) {
+function editor(item, onRemove) {
   const noteForm = $('#editor').content.firstElementChild.cloneNode(true);
   const note = noteForm.elements.note;
   const save = noteForm.querySelector('[type=submit]');
@@ -147,15 +159,15 @@ function editor(item) {
     run(save, async () => {
       const value = note.value;
       await api(path, 'PUT', {note: value});
+      item.note = value;
       if (note.value === value) save.textContent = '已保存';
     });
   };
   remove.onclick = () => {
-    if (!confirm(`移除《${item.title}》、我的备注和策展资料？它也会从我的所有展览中移出。公共作品和其他人的收藏不受影响。`)) return;
+    if (!confirm(`移除《${item.title}》、我的标签、备注和策展资料？它也会从我的收藏夹和展览中移出。公共作品和其他人的收藏不受影响。`)) return;
     run(remove, async () => {
       await api(path, 'DELETE');
-      noteForm.closest('article').remove();
-      updateCount();
+      onRemove(item.id);
       message('已移除你的收藏，公共作品仍在馆内。');
     });
   };
@@ -187,8 +199,7 @@ function artwork(item, collected) {
   card.querySelector('.frame').href = card.querySelector('.original').href = `/media/${item.id}/original`;
   card.querySelector('.download').href = `/media/${item.id}/download`;
   thumbnail(card, item);
-  if (room === 'mine' && user && !user.admin) card.append(editor(item), curationEditor(item));
-  else if (user && !user.admin) {
+  if (room === 'public' && user && !user.admin) {
     const button = card.querySelector('.collect');
     button.hidden = false;
     if (collected) {
@@ -212,8 +223,8 @@ function updateCount() {
     empty.className = 'empty';
     const title = document.createElement('h3');
     const tip = document.createElement('p');
-    title.textContent = room === 'mine' ? '还没有收藏' : '暂无作品';
-    tip.textContent = room === 'mine' ? '到公共馆藏挑选一件喜欢的作品吧。' : '第一幅画的位置，还空着。';
+    title.textContent = '暂无作品';
+    tip.textContent = '第一幅画的位置，还空着。';
     empty.append(title, tip);
     works.append(empty);
   }
@@ -268,8 +279,8 @@ async function show(next) {
     if (room === 'exhibitions') return exhibitionList(items);
     if (room === 'museums') return museumList(items);
     if (room === 'admin') await showJobs();
-    const saved = room === 'public' && user && !user.admin ? await api('/api/collection') : [];
-    const ids = new Set(saved.map(item => item.id));
+    if (room === 'mine') return openDesk(items, await api('/api/collection/organization'));
+    const ids = new Set(room === 'public' && user && !user.admin ? await api('/api/collection/ids') : []);
     const pending = new Map();
     for (const item of items) {
       const card = room === 'admin' ? management(item) : artwork(item, ids.has(item.id));
@@ -305,6 +316,11 @@ for (const dialog of [login, upload]) {
     dialog.querySelector('form').reset();
     dialog.querySelector('[role=alert]').textContent = '';
     if (dialog === upload) clearPreview();
+    else {
+      pendingWork = null;
+      $('#login-intent').textContent = '';
+      $('#login-form .primary').textContent = '登录';
+    }
   };
 }
 $('#login-form').onsubmit = event => {
@@ -312,10 +328,23 @@ $('#login-form').onsubmit = event => {
   const credentials = Object.fromEntries(new FormData(event.currentTarget));
   run(event.submitter, async () => {
     const current = await api('/api/login', 'POST', credentials);
+    const exhibit = $('#exhibition-view')?.dataset.id;
+    const target = pendingWork;
+    const scroll = window.scrollY;
     curationSession?.postMessage('changed');
     login.close();
     setUser(current);
-    await show(user.admin ? 'admin' : 'public');
+    if (!exhibit) return show(user.admin ? 'admin' : 'public');
+    // Re-read the current wall after login; do not turn a withdrawn placement into a catalogue save.
+    await visit(exhibit);
+    window.scrollTo(0, scroll);
+    if (!target) return;
+    if (user.admin) return message('馆员账号不参与收藏，请使用普通账号。',true);
+    const card = document.getElementById(`work-${target}`);
+    if (!card || $('#exhibition-link').hidden) throw new Error('展览已撤回或作品不再展出。');
+    card.scrollIntoView({block:'nearest'});
+    const button = card.querySelector('.collect');
+    if (!button.disabled) await collectOnWall(button,exhibit,target);
   });
 };
 

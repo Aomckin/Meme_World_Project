@@ -59,8 +59,13 @@ function exhibitionList(entries) {
 
 $('#new-exhibition').onclick = e => run(e.currentTarget, () => studio());
 
-async function studio(draft) {
+async function studio(draft, selected = []) {
   const collection = await api('/api/collection');
+  if (selected.length) {
+    const available = new Set(collection.map(entry => entry.id));
+    if (!selected.every(id => available.has(id))) throw new Error('所选作品已变动，请刷新收藏，核对后再布展。');
+    selectRoom('exhibitions');
+  }
   galleryMode(true);
   $('#refresh-exhibition').hidden = true;
   stage.append(clone('#exhibition-editor'));
@@ -116,6 +121,7 @@ async function studio(draft) {
     $('#find-art').hidden = false;
     $('#find-art').onclick = e => run(e.currentTarget, () => show('public'));
   }
+  for (const id of selected) add(collection.find(entry => entry.id === id));
   for (const placement of draft?.items || []) {
     const item = collection.find(entry => entry.id === placement.artifactId);
     if (item) add(item, placement);
@@ -153,6 +159,15 @@ async function changeExhibition(show, method, suffix, data = {}) {
   }
 }
 
+async function collectOnWall(button, exhibitionId, artifactId) {
+  await api(`/api/collection/${artifactId}?exhibitionId=${exhibitionId}`, 'POST');
+  const done = document.createElement('small');
+  done.className = 'collect';
+  done.textContent = '已收藏';
+  done.setAttribute('role','status');
+  button.replaceWith(done);
+}
+
 async function visit(id) {
   galleryMode(true);
   const refresh = $('#refresh-exhibition');
@@ -162,8 +177,7 @@ async function visit(id) {
   const url = `/?exhibition=${id}`;
   history.replaceState(null, '', url);
   const show = await api(path);
-  const canCollect = user && !user.admin;
-  const owned = new Set(canCollect ? (await api('/api/collection')).map(entry => entry.id) : []);
+  const owned = new Set(user && !user.admin ? await api('/api/collection/ids') : []);
   stage.append(clone('#exhibition-detail'));
   $('#exhibition-view').dataset.id = id;
   $('#exhibition-title').textContent = show.title;
@@ -202,18 +216,16 @@ async function visit(id) {
     card.querySelector('.frame').href = card.querySelector('.original').href = `/media/${item.artifactId}/original`;
     setPicture(card.querySelector('img'), item.artifactId, item.title);
     const button = card.querySelector('.collect');
-    button.hidden = !canCollect;
-    if (owned.has(item.artifactId)) {
+    button.hidden = !!user?.admin;
+    if (!user) {
+      button.textContent = '登录后收藏';
+      button.onclick = () => askToCollect(item);
+    } else if (owned.has(item.artifactId)) {
       button.textContent = '已收藏';
       button.disabled = true;
+    } else {
+      button.onclick = () => run(button, () => collectOnWall(button,id,item.artifactId));
     }
-    button.onclick = () => run(button, async () => {
-      await api(`/api/collection/${item.artifactId}`, 'POST');
-      const done = document.createElement('small');
-      done.className = 'collect';
-      done.textContent = '已收藏';
-      button.replaceWith(done);
-    });
     $('#wall').append(card);
   });
   window.scrollTo(0, 0);

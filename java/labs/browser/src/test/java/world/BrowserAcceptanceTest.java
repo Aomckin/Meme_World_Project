@@ -193,6 +193,7 @@ class BrowserAcceptanceTest {
         picture(b,"exhibition");
         b.click("#work-"+forest+" .collect");
         b.waitForSelector("#work-"+forest+" .collect:text-is('已收藏')");
+        guestCollect(browser,b,id,forest);
         String resource=ORIGIN+"/api/admin/holdings/"+moon;
         assertTrue(admin.request().post(resource+"/suspend",write()).ok());
         b.click("#refresh-exhibition");
@@ -217,6 +218,165 @@ class BrowserAcceptanceTest {
         assertEquals(2,list(b,"collection").size());
         assertTrue(list(b,"collection").toString().contains("私人B"));
     }
+    private void guestCollect(Browser browser,Page b,String id,long forest) {
+        String wall=ORIGIN+"/?exhibition="+id;
+        String path=ORIGIN+"/api/collection/"+forest;
+        assertTrue(b.request().delete(path,write()).ok());
+        var guest=open(browser,375);
+        guest.navigate(wall);
+        String button="#work-"+forest+" .collect";
+        guest.click(button);
+        guest.keyboard().press("Escape");
+        guest.waitForSelector("#login:not([open])",new Page.WaitForSelectorOptions().setState(WaitForSelectorState.ATTACHED));
+        guest.click(button);
+        guest.fill("#login [name=username]","visitor");
+        guest.fill("#login [name=password]","gallery-b");
+        guest.click("#login .primary");
+        guest.waitForSelector(button+":text-is('已收藏')");
+        assertEquals(wall,guest.url());
+        assertEquals(true,guest.evalOnSelector(button,"el => el.getBoundingClientRect().bottom <= innerHeight+1"));
+        assertTrue(list(b,"collection/ids").toString().contains(Long.toString(forest)));
+        guest.close();
+        assertTrue(b.request().delete(path,write()).ok());
+        var walk=open(browser,1440);
+        walk.navigate(ORIGIN+"/walk.html?exhibition="+id);
+        walk.waitForSelector("canvas[data-loaded='2']");
+        // Use the rendered museum's normal pointer hit test, without exporting a scene or camera API.
+        var spot=(List<?>)walk.evalOnSelector("canvas.free-view","""
+            canvas => {
+              for(let y=280;y<630;y+=24) for(let x=45;x<1400;x+=24) {
+                canvas.dispatchEvent(new PointerEvent('pointermove',{pointerType:'mouse',clientX:x,clientY:y}));
+                if (canvas.classList.contains('aim')) return [x,y];
+              }
+              return [];
+            }""");
+        assertEquals(2,spot.size());
+        walk.mouse().click((int)spot.get(0),(int)spot.get(1));
+        walk.waitForSelector("#walk-collect:visible");
+        if (!String.valueOf(forest).equals(walk.getAttribute("#walk-collect","data-artifact-id"))) walk.click("#after");
+        assertEquals(String.valueOf(forest),walk.getAttribute("#walk-collect","data-artifact-id"));
+        walk.evaluate("window.sameCanvas=document.querySelector('canvas')");
+        walk.setViewportSize(375,812);
+        walk.click("#walk-collect");
+        walk.fill("#walk-login [name=username]","visitor");
+        walk.fill("#walk-login [name=password]","gallery-b");
+        walk.keyboard().press("ArrowLeft");
+        walk.click("#walk-login [type=submit]");
+        walk.waitForSelector("#walk-collect:text-is('已收藏')");
+        assertEquals(true,walk.evaluate("sameCanvas===document.querySelector('canvas') && document.querySelector('#closeup').scrollWidth<=innerWidth"));
+        assertEquals(String.valueOf(forest),walk.getAttribute("#walk-collect","data-artifact-id"));
+        walk.keyboard().press("Escape");
+        walk.click("button[data-style=rouge]");
+        walk.locator("[data-art='1']").evaluate("el=>el.click()");
+        walk.waitForSelector("#walk-collect:text-is('已收藏')");
+        walk.close();
+        assertEquals(2,list(b,"collection/ids").size());
+        System.out.println("PASS guest login and save in place: exhibit wall, 3D closeup and along-wall view");
+    }
+
+    private void organize(Page p,String button,String text) {
+        p.click(button);
+        p.fill("#organize-name",text);
+        p.click("#organizer .primary");
+        p.waitForFunction("!busy && !document.querySelector('#organizer').open");
+    }
+
+    private void collectionDesk(Page a,Page p,long moon,long forest) {
+        p.click("[data-room=mine]"); ready(p,2);
+        assertEquals(Long.toString(forest),p.getAttribute("#works article","data-id"));
+        p.selectOption("#collection-order","earliest");
+        assertEquals(Long.toString(moon),p.getAttribute("#works article","data-id"));
+        p.fill("#collection-search","私人B"); ready(p,1);
+        p.check(".pick input");
+        p.fill("#collection-search","私人A"); ready(p,0);
+        p.fill("#collection-search","");ready(p,2);
+        p.check("#works article[data-id='"+forest+"'] .pick input");
+        organize(p,"#batch-tag","末班车");
+        organize(p,"#batch-folder","晚归");
+        p.click("#folder-list button:has-text('晚归')");
+        organize(p,"#folder-rename","夜行手记");
+        p.click("#refresh");ready(p,2);
+        p.click("#folder-list button:has-text('夜行手记')");
+        p.fill("#collection-search","末班车");ready(p,2);
+        p.click("#tag-list button");
+        p.check("#works article[data-id='"+moon+"'] .pick input");
+        p.check("#works article[data-id='"+forest+"'] .pick input");
+        assertFalse(a.request().get(ORIGIN+"/api/collection/organization").text().contains("末班车"));
+        picture(p,"desk");
+        p.setViewportSize(375,812);
+        picture(p,"desk-narrow");
+        p.click("#to-studio");
+        p.waitForSelector("#lineup article");
+        assertEquals(2,p.locator("#lineup article").count());
+        assertEquals(Long.toString(moon),p.getAttribute("#lineup article","data-id"));
+        assertEquals("",p.inputValue("#lineup [name=caption]"));
+        p.fill("#exhibition-form [name=title]","回程的两张票");
+        p.click("#save-exhibition");p.waitForSelector("#publish-exhibition:visible");
+        String id=p.getAttribute("#exhibition-view","data-id");
+        assertEquals(404,a.request().get(ORIGIN+"/api/exhibitions/"+id).status());
+        assertFalse(p.innerText("#wall").contains("末班车"));
+        p.click("[data-room=mine]");ready(p,2);
+        p.click("#folder-list button:has-text('夜行手记')");
+        p.click("#select-page");p.click("#batch-folder");p.click("#organizer .danger");ready(p,0);
+        p.click("#reset-filters");ready(p,2);
+        p.click("#clear-picks");
+        System.out.println("PASS desk: private search, tags, folder create/rename/remove, ordered selection to private exhibition");
+    }
+
+    // A fake study manifest and one synthetic drawing exercise the shared UI without a real study ticket or snapshot.
+    private void studyHasNoCollectionControls(Browser browser,byte[] drawing) {
+        var p=open(browser,375);
+        var requests=new ArrayList<String>();
+        p.onRequest(r -> { if (r.url().startsWith(ORIGIN+"/api/")) requests.add(r.url()); });
+        p.route("**/study/pieces",route -> route.fulfill(new Route.FulfillOptions().setContentType("application/json")
+            .setBody("[{\"id\":1,\"width\":960,\"height\":660}]")));
+        p.route("**/study/1/*",route -> route.fulfill(new Route.FulfillOptions().setContentType("image/png").setBodyBytes(drawing)));
+        p.navigate(ORIGIN+"/walk.html?study#style=rouge");
+        p.locator("[data-art='0']").evaluate("el=>el.click()");
+        p.waitForSelector("#closeup:visible");
+        assertEquals(0,p.locator("#walk-login,#walk-collect").count());
+        assertTrue(requests.isEmpty());
+        p.close();
+        System.out.println("PASS synthetic study closeup: no login, collection action or account requests");
+    }
+
+    private void manyWorks(Page p) throws Exception {
+        for (int i=1;i<=238;i++) {
+            var data=FormData.create().set("title","晚霞习作 "+i).set("destination","public")
+                .set("requestId",UUID.randomUUID().toString()).set("image",new FilePayload("sky.png","image/png",Drawings.sunset(i)));
+            var response=p.request().post(ORIGIN+"/api/contributions",write().setMultipart(data));
+            assertTrue(response.ok(),response.text());
+            assertFalse(JsonParser.parseString(response.text()).getAsJsonObject().get("matched").getAsBoolean());
+        }
+        p.click("[data-room=mine]");ready(p,24);
+        assertTrue(p.textContent("#count").contains("240"));
+        p.click("#select-page");
+        p.click("#pages button:last-child");
+        assertTrue(p.textContent("#pages").contains("2 / 10"));
+        p.click("#select-page");
+        assertTrue(p.isDisabled("#to-studio"));
+        assertTrue(p.textContent("#picked-count").contains("48"));
+        organize(p,"#batch-tag","跨页试选");
+        p.click("#clear-picks");
+        p.click("#refresh");ready(p,24);
+        p.fill("#collection-search","跨页试选");
+        assertTrue(p.textContent("#count").contains("48"));
+        p.check(".pick input");
+        String first=p.getAttribute("#works article","data-id");
+        p.click("#pages button:last-child");
+        p.check(".pick input");
+        String second=p.getAttribute("#works article","data-id");
+        assertNotEquals(first,second);
+        p.fill("#collection-search","月夜车站");ready(p,1);
+        p.check(".pick input");
+        p.click("#to-studio");p.waitForSelector("#lineup article");
+        assertEquals(3,p.locator("#lineup article").count());
+        assertEquals(first,p.getAttribute("#lineup article","data-id"));
+        assertEquals(second,p.getAttribute("#lineup article:nth-child(2)","data-id"));
+        assertEquals("月夜车站",p.textContent("#lineup article:last-child h3"));
+        System.out.println("PASS 240 synthetic works: 10 pages, 48-item private tag, 30 limit, cross-page & cross-filter selection order");
+    }
+
     @Test void publicGallery() throws Exception {
         try (var pw=Playwright.create();var browser=edge(pw)) {
             Page admin=login(browser,"operator","gallery-ops");
@@ -268,8 +428,11 @@ class BrowserAcceptanceTest {
             for(Page p:List.of(a,b)) assertEquals(2,list(p,"collection").size());
             System.out.println("PASS HTTP: 20 concurrent requests, 1 created, 19 matched, 2 collectors");
             exhibit(browser,a,b,admin,moon,forest);
+            collectionDesk(a,b,moon,forest);
             b.click("#session");ready(b,2);
             assertEquals(401,b.request().get(ORIGIN+"/api/me").status());
+            studyHasNoCollectionControls(browser,art);
+            manyWorks(a);
             assertTrue(errors.isEmpty(),errors.toString());
             System.out.println("PASS Edge "+browser.version()+": collections, suspensions, 5 room styles, museums, withdrawals, narrow screens");
         }

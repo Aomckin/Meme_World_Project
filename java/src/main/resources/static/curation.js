@@ -54,7 +54,12 @@ function curationSessionChanged() {
   closeCuration();
   message('登录状态已变化，请刷新页面后再授权。', true);
 }
-if (curationSession) curationSession.onmessage = curationSessionChanged;
+if (curationSession) curationSession.onmessage = () => {
+  curationSessionChanged();
+  // Another tab changed the shared browser identity. Drop the prior member's desk and drafts.
+  location.reload();
+};
+window.addEventListener('pageshow', event => { if (event.persisted) location.reload(); });
 
 function renderGrant(grant, inactiveText) {
   grantRevoke.hidden = !grant.active;

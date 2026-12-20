@@ -12,7 +12,7 @@ async function read(path) {
 }
 
 async function enter() {
-  let title, subtitle, works;
+  let title, subtitle, works, exhibitionId;
   if (study) {
     const ticket = new URLSearchParams(location.hash.slice(1)).get('ticket');
     if (ticket) {
@@ -39,13 +39,14 @@ async function enter() {
       $('.walk-empty p').textContent = '展览尚未公开、已撤回或不存在。';
       return;
     }
+    if (show.published) exhibitionId = id;
     const back = `/?exhibition=${id}`;
     $('.walk-identity a').href = back;
     title = show.title;
     subtitle = show.published ? `策展人　${show.owner}` : '私人预览';
     works = show.items.map((piece, index) => {
       const base = `/media/${piece.artifactId}`;
-      return {index, title:piece.title, plaque:piece.caption, width:piece.width, height:piece.height,
+      return {index, artifactId:piece.artifactId, title:piece.title, plaque:piece.caption, width:piece.width, height:piece.height,
         frame:({walnut:'wood',black:'ebony',ivory:'ivory'})[piece.frame],
         thumb:base + (piece.thumbnailReady ? '/thumbnail' : '/original'), original:base + '/original',
         detail:`${back}#work-${piece.artifactId}`};
@@ -61,7 +62,7 @@ async function enter() {
   $('.walk-identity h1').textContent = title;
   $('.walk-identity small').textContent = `${subtitle}　·　${works.length} 件`;
   document.querySelectorAll('.walk-hud').forEach(el => el.hidden = false);
-  start(works);
+  start(works, exhibitionId);
   notice.hidden = true;
 }
 

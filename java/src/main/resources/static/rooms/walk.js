@@ -2,12 +2,14 @@ import { mount as rouge } from './rouge.js';
 import { mount as salon } from './salon.js';
 import { mount as light } from './light.js';
 import { mount as free } from './free.js';
+import { collection } from './collection.js';
 
 const styles = {rouge, salon, light, atrium: free, heritage: free};
 const $ = selector => document.querySelector(selector);
 const stage = $('#room'), guide = $('#guide'), detail = $('#closeup'), restore = $('#restore');
 const motion = matchMedia('(prefers-reduced-motion: reduce)');
-export function start(works) {
+export function start(works, exhibitionId) {
+const selectWork = exhibitionId ? collection(detail, exhibitionId) : null;
 const pad = value => String(value).padStart(2, '0');
 const initial = new URLSearchParams(location.hash.slice(1));
 let style = Object.hasOwn(styles, initial.get('style')) ? initial.get('style') : 'atrium';
@@ -165,6 +167,7 @@ function inspect(item) {
   const link = $('#closeup a');
   link.hidden = !item.detail;
   if (item.detail) link.href = item.detail;
+  selectWork?.(item);
   detail.hidden = false;
   if (mouseLook) syncMouse();
   detail.setAttribute('aria-label', `近看：${item.title}`);
@@ -290,7 +293,7 @@ stage.addEventListener('wheel', event => {
   if (delta && event.timeStamp - lastWheel > 260) { scene.move(Math.sign(delta)); lastWheel = event.timeStamp; }
 }, {passive:true});
 document.addEventListener('keydown', event => {
-  if (event.ctrlKey || event.altKey || event.metaKey || transition || guide.open) return;
+  if (event.ctrlKey || event.altKey || event.metaKey || transition || document.querySelector('dialog[open]')) return;
   const key = event.key.toLowerCase();
   if (!detail.hidden && key==='escape') { leave(); return; }
   if (key === 'arrowleft' || key === 'arrowright') {

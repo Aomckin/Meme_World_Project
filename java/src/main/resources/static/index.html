@@ -12,6 +12,8 @@
   <link rel="stylesheet" href="/museums.css">
   <script defer src="/curation.js"></script>
   <link rel="stylesheet" href="/curation.css">
+  <script defer src="/desk.js"></script>
+  <link rel="stylesheet" href="/desk.css">
 </head>
 <body>
   <header>
@@ -61,13 +63,21 @@
         <path stroke="#a8895a" stroke-width="3" d="M90 188h17m329-15h17"/>
       </svg>
     </section>
-    <div class="bar">
-      <h2 id="count">正在开馆…</h2>
-      <button id="refresh" class="text" disabled>↻　刷新</button>
+    <div id="workspace">
+      <aside id="shelves" hidden aria-label="我的收藏夹"></aside>
+      <div class="catalogue">
+        <div id="desk-filters"></div>
+        <div class="bar">
+          <h2 id="count">正在开馆…</h2>
+          <button id="refresh" class="text" disabled>↻　刷新</button>
+        </div>
+        <noscript>请启用 JavaScript 后访问本馆。</noscript>
+        <p id="message" role="status"></p>
+        <div id="selection"></div>
+        <section id="works" aria-label="作品列表"></section>
+        <div id="pages"></div>
+      </div>
     </div>
-    <noscript>请启用 JavaScript 后访问本馆。</noscript>
-    <p id="message" role="status"></p>
-    <section id="works" aria-label="作品列表"></section>
     <section id="exhibition-space" hidden aria-label="展厅">
       <div class="row exhibition-tools">
         <button class="text" id="back-exhibitions">←　全部展览</button>
@@ -87,6 +97,7 @@
   <dialog id="login" aria-labelledby="login-title">
     <form id="login-form" method="dialog">
       <div class="row"><h2 id="login-title">登录本馆</h2><button type="button" class="close" aria-label="关闭">×</button></div>
+      <p id="login-intent"></p>
       <small>独立演示账号（请只使用测试图片）<br>curator / gallery-a　·　visitor / gallery-b<br>馆员 operator / gallery-ops</small>
       <label>账号<input name="username" autocomplete="username" required autofocus></label>
       <label>密码<input name="password" type="password" autocomplete="current-password" required></label>
@@ -135,6 +146,41 @@
     </form>
   </dialog>
 
+  <template id="shelf-template">
+    <div>
+      <div class="row"><h2>收藏夹</h2><button class="text" id="folder-create">＋ 新建</button></div>
+      <div id="folder-list"></div>
+      <button id="folder-rename" class="text" hidden>重命名当前收藏夹</button>
+      <small>收藏夹、标签和备注仅自己可见，不随展览公开。</small>
+    </div>
+  </template>
+  <template id="filter-template">
+    <div>
+      <div class="search-line">
+        <input id="collection-search" type="search" placeholder="搜索标题、私人标签或备注" aria-label="搜索标题、私人标签或备注" autocomplete="off">
+        <select id="collection-order" aria-label="按收藏时间排序"><option value="latest">最近收藏</option><option value="earliest">最早收藏</option></select>
+      </div>
+      <div id="tag-list" aria-label="按私人标签筛选"></div>
+      <div class="row desk-status"><button id="select-page" class="text">全选本页</button><button id="reset-filters" class="text">清除筛选</button></div>
+    </div>
+  </template>
+  <template id="batch-template">
+    <div class="batch">
+      <span id="picked-count" aria-live="polite"></span><button class="text" id="clear-picks">清空选择</button>
+      <button id="batch-tag">打标签</button><button id="batch-folder">加入收藏夹</button>
+      <button id="to-studio" class="primary">创建主题展览 →</button>
+    </div>
+  </template>
+  <dialog id="organizer" aria-labelledby="organize-title">
+    <form method="dialog" autocomplete="off">
+      <div class="row"><h2 id="organize-title"></h2><button type="button" class="close" aria-label="取消">×</button></div>
+      <p class="hint"></p>
+      <label id="edit-label"><span>名称</span><input id="organize-name" required list="tag-options"><datalist id="tag-options"></datalist></label>
+      <label id="choose-folder">收藏夹<select id="organize-folder" required></select></label>
+      <p role="alert"></p>
+      <div class="row"><button class="primary" type="submit" value="add"></button><button type="submit" value="remove" class="text danger"></button></div>
+    </form>
+  </dialog>
   <template id="museum-actions">
     <div class="museum-tools"><small>每个账号都有一间展馆。开放后只展示你已公开的展览。</small><button id="my-museum" class="primary">我的展馆</button></div>
   </template>

@@ -145,6 +145,92 @@ class CurationTest {
         assertThat(failed.get("unavailableItemIds").get(0).asLong()).isEqualTo(first);
     }
 
+    @Test void organizationIsPrivateEvenWhenTheSamePieceIsCollectedAndDelegated() throws Exception {
+        String base="/api/collection/", index=base+"organization", folders=base+"folders";
+        call(get(index),401);
+        call(member(get(index),login("operator","gallery-ops")),403);
+        var name="{\"name\":\"一人一册\"}";
+        long folder=call(member(post(folders),a).content(name),200).get("id").asLong();
+        call(member(post(folders),a).content(name),409);
+        call(member(post(folders),b).content(name),200);
+        call(member(put(folders+"/"+folder),b).content(name),404);
+        call(member(put(folders+"/"+folder),a).content("{\"name\":\"私人夏日\"}"),200);
+        catalog.collect("visitor",first);
+        String tag="{\"ids\":["+first+","+second+"],\"add\":true,\"tag\":\"仅甲可见\"}";
+        String file="{\"ids\":["+first+"],\"add\":true,\"folderId\":"+folder+"}";
+        call(member(post(base+"organize"),b).content(file),404);
+        call(member(post(base+"organize"),b).content(tag),409);
+        for (String body : java.util.List.of(tag,file,tag,file)) call(member(post(base+"organize"),a).content(body),200);
+        var mine=call(member(get(index),a),200);
+        assertThat(mine.path("tags").size()).isEqualTo(2);
+        assertThat(mine.path("tags").get(""+first).size()).isOne();
+        assertThat(mine.path("memberships").get(""+first).get(0).asLong()).isEqualTo(folder);
+        assertThat(mine.toString()).contains("私人夏日","仅甲可见");
+        String token=grant(a,false);
+        for (var result:java.util.List.of(call(member(get(index),b),200),call(get("/api/holdings"),200),
+                call(via(get(SEARCH),token),200))) assertThat(result.toString()).doesNotContain("私人夏日","仅甲可见");
+        assertThat(call(via(get(SEARCH).param("q","仅甲可见"),token),200).path("items").size()).isZero();
+        call(member(post(base+"organize"),a).content(file.replace("true","false")),200);
+        assertThat(call(member(get(index),a),200).get("memberships").size()).isZero();
+        assertThat(catalog.savedIds("curator")).contains(first);
+        call(member(post(base+"organize"),a).content(file),200);
+        db.update("UPDATE artifact SET active=false WHERE id=?",first);
+        call(member(post(base+"organize"),a).content(tag.replace("true","false")),409);
+        var filtered=call(member(get(index),a),200);
+        assertThat(filtered.get("memberships").size()).isZero();
+        assertThat(filtered.get("tags").has(""+second)).isTrue();
+        assertThat(filtered.get("tags").has(""+first)).isFalse();
+        db.update("UPDATE artifact SET active=true WHERE id=?",first);
+        call(member(delete(base+first),a),200);
+        catalog.collect("curator",first);
+        var after=call(member(get(index),a),200);
+        assertThat(after.get("memberships").size()).isZero();
+        assertThat(after.get("tags").has(""+first)).isFalse();
+        call(member(post(base+"organize"),a).content(tag.replace("true","false")),200);
+        assertThat(call(member(get(index),a),200).get("tags").size()).isZero();
+    }
+
+    @Test void newFolderWithInitialSelectionIsAllOrNothing() throws Exception {
+        String base="/api/collection/";
+        String body="{\"name\":\"双人游\",\"ids\":["+first+","+second+"]}";
+        call(member(post(base+"folders"),b).content(body),409);
+        assertThat(call(member(get(base+"organization"),b),200).get("folders").size()).isZero();
+        call(member(post(base+"folders"),a).content(body),200);
+        assertThat(call(member(get(base+"organization"),a),200).get("memberships").size()).isEqualTo(2);
+    }
+
+    @Test void collectionTimeIsPersonalStableAndNeverBackfilledForLegacyEntries() throws Exception {
+        String base="/api/collection";
+        call(member(post(base+"/"+third),b),200);
+        call(member(post(base+"/"+first),b),200);
+        var entry=call(member(get(base),b),200).get(0);
+        assertThat(entry.get("id").asLong()).isEqualTo(first);
+        var stamp=java.time.Instant.parse(entry.get("collectedAt").asText());
+        call(member(post(base+"/"+first),b),200);
+        assertThat(catalog.collection("visitor").getFirst().collectedAt()).isEqualTo(entry.get("collectedAt").asText());
+        assertThat(stamp).isAfter(java.time.Instant.parse(catalog.collection("curator").getLast().collectedAt()));
+        db.update("DELETE FROM collection_time WHERE username='visitor' AND artifact_id=?",first);
+        call(member(post(base+"/"+first),b),200);
+        assertThat(catalog.collection("visitor").getLast().collectedAt()).isNull();
+        call(member(delete(base+"/"+first),b),200);
+        call(member(post(base+"/"+first),b),200);
+        assertThat(java.time.Instant.parse(catalog.collection("visitor").getFirst().collectedAt())).isAfter(stamp);
+    }
+
+    @Test void collectionFromAnExhibitionChecksItsCurrentWall() throws Exception {
+        var draft=call(member(post("/api/exhibitions"),a).content(plan(UUID.randomUUID())),200);
+        long id=draft.get("id").asLong();
+        String show="/api/exhibitions/"+id, from="?exhibitionId="+id;
+        String work="/api/collection/"+first;
+        call(member(post(work+from),b),404);
+        call(member(post(show+"/publish"),a).content("{\"expectedVersion\":1}"),200);
+        call(member(post("/api/collection/"+third+from),b),404);
+        call(member(post(work+from),b),200);
+        call(member(post(show+"/withdraw"),a).content("{\"expectedVersion\":2}"),200);
+        call(member(post("/api/collection/"+second+from),b),404);
+        assertThat(call(member(get("/api/collection/ids"),b),200).toString()).isEqualTo("["+first+"]");
+    }
+
     @Test void aRejectedPlanLeavesNoReservationAndCanBeCorrected() throws Exception {
         String token=grant(a,true), request=plan(UUID.randomUUID());
         call(via(post(SHOWS),token).content(request.replace("\"artifactId\":"+second,"\"artifactId\":"+first)),422);

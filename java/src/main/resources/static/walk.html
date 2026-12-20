@@ -66,6 +66,20 @@
     <button id="after" class="walk-round" aria-label="下一件">›</button>
     <a class="walk-glass" hidden>藏品详情 ↗</a>
   </section>
+  <template id="walk-actions">
+    <button id="walk-collect" class="walk-glass" type="button" disabled>读取中…</button>
+    <span id="walk-collect-error" role="alert"></span>
+    <dialog id="walk-login" aria-labelledby="walk-login-title">
+      <form method="dialog">
+        <header><h2 id="walk-login-title">登录并收藏</h2><button type="button" data-close aria-label="取消登录">×</button></header>
+        <p>登录后将收藏《<span></span>》，继续在这里观展。</p>
+        <label>账号<input name="username" autocomplete="username" required autofocus></label>
+        <label>密码<input name="password" type="password" autocomplete="current-password" required></label>
+        <div role="alert"></div>
+        <button type="submit">登录并收藏</button>
+      </form>
+    </dialog>
+  </template>
   <section class="walk-empty" role="status"><h1>正在开馆…</h1><p></p><a href="/">返回首页</a></section>
   <script type="module" src="/rooms/entry.js"></script>
   <noscript>请启用 JavaScript 进入漫游展厅。</noscript>

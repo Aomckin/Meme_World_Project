@@ -47,7 +47,15 @@ pwsh -NoProfile -File java/verify.ps1 -LiveZhaoXi '..\..\朝汐ZhaoXi'
 pwsh -NoProfile -File java/verify.ps1 -Browser -Study
 ```
 
-[verify.ps1](verify.ps1) 不应并行执行。**馆藏与展览集成测试在每个用例前后清空 `world_java_test` 的十一张实验表**，先断言库名、端口和测试身份；不清空 `world_java_demo`。Edge 模式占用 `18012`，仅向测试库贡献合成图，媒体写到独立的 `.runtime/browser-*`。[常规浏览器回归](labs/browser/src/test/java/world/BrowserAcceptanceTest.java)把自制图片的截图放在 `java/labs/browser/target/`；[私展回归](labs/browser/src/test/java/world/PrivateWalkTest.java)仅用已有快照，不截图。回归使用临时真实 Redis 进程，测后关闭。Playwright、SQLite JDBC、测试 Redis 不打入应用包。
+[verify.ps1](verify.ps1) 不应并行执行。**馆藏与展览集成测试在每个用例前后清空 `world_java_test` 的十五张实验表**，先断言库名、端口和测试身份；不清空 `world_java_demo`。Edge 模式占用 `18012`，仅向测试库贡献合成图，媒体写到独立的 `.runtime/browser-*`。[常规浏览器回归](labs/browser/src/test/java/world/BrowserAcceptanceTest.java)把自制图片的截图放在 `java/labs/browser/target/`；[私展回归](labs/browser/src/test/java/world/PrivateWalkTest.java)仅用已有快照，不截图。回归使用临时真实 Redis 进程，测后关闭。Playwright、SQLite JDBC、测试 Redis 不打入应用包。
+
+`-Browser` 为生成 240 件自制作品，仅在此次 `18012` 测试进程将每账号上传额度设为 300 次/分钟。普通服务和独立策展回归仍默认 30 次/分钟。测试图和私人试展无关。
+
+## 收藏工作台的边界
+
+[工作台](src/main/resources/static/desk.js)读取本人全部在架收藏及[整理索引](src/main/java/world/CollectionDesk.java)，在页面内按标题、已保存的备注、标签匹配字面子串，组合收藏夹与标签筛选，每页渲染 24 件。搜索词不写入地址或服务端。分页仅限界面，不代表已实现海量收藏的服务端分页。登录普通会员才能访问收藏接口，整理数据不进入公共目录、展览响应或委托接口。
+
+新增四张关联表，用 `CREATE TABLE IF NOT EXISTS` 兼容已有 Java 库，不改写旧收藏。创建收藏关系时同一事务写入时间；移除由复合外键级联清理个人引用。收藏夹与整理动作独立，移出夹不会移除收藏。参见[领域约定](../docs/DOMAIN_MODEL.md#33-collectionentry属于自己的收藏)。
 
 ## 一张图的生命周期
 
@@ -74,8 +82,12 @@ pwsh -NoProfile -File java/verify.ps1 -Browser -Study
 | --- | --- |
 | `POST /api/login`、`GET /api/me`、`POST /api/logout` | JSON `username,password`；登录后保留 Cookie。 |
 | `POST /api/contributions` | multipart：`requestId` 为 UUID、`title` 1–120 字、`image` 最多 8 MiB/1200 万像素、`destination=public`。成功返回 `artifactId,matched`；429 看 `Retry-After`，共享额度不可用返回 503。 |
-| `GET /api/holdings`、`GET /api/collection` | 公共目录、本人收藏；自动隐藏下架作品，公共响应不带笔记。 |
-| `POST / PUT / DELETE /api/collection/{id}` | 收藏、保存 `{"note":"…"}`、移除；这里的 `id` 是作品号。 |
+| `GET /api/holdings`、`GET /api/collection` | 公共目录、本人收藏；均隐藏下架作品。个人列表按 `collectedAt`（UTC，旧记录为 null）最新在前。 |
+| `GET /api/collection/ids` | 本人在架收藏的作品号数组，公共目录、展墙与漫游核对收藏状态，不需要读取备注。 |
+| `POST / PUT / DELETE /api/collection/{id}` | 收藏、保存 `{"note":"…"}`、移除。展墙和漫游收藏使用 `POST …/{id}?exhibitionId=展号`，来源须仍公开且包含该作品，否则 404。 |
+| `GET /api/collection/organization` | 本人 `folders` 列表，`tags` 和 `memberships` 按在架作品号列出私人标签和所属夹号。 |
+| `POST /api/collection/folders`、`PUT /api/collection/folders/{folderId}` | 创建、重命名，传 `{"name":"…"}`，1–40 字，同账号内重名 409。创建时可加 `ids` 一起归档，任一作品失效则连同新夹一起回滚。 |
+| `POST /api/collection/organize` | `{"ids":[1,2],"tag":"晚归","add":true}`，或将 `tag` 换为 `folderId` 数字。一次 1–200 件，标签 1–24 字。`add:false` 只移除标签或夹内关系。夹不属于本人或不存在返回 404，任一收藏失效返回 409，整批不写入。 |
 | `GET /api/exhibitions`、`GET /api/exhibitions/{id}` | 公开展与本人的私密展；直达 `/?exhibition={id}`。非本人访问未公开展返回 404。 |
 | `POST /api/exhibitions`、`PUT /api/exhibitions/{id}` | JSON `title,intro,items`；每项传 `artifactId,caption,frame`，按数组顺序陈列。新展一律私密，返回 `id,version`；修改另传 `expectedVersion`。 |
 | `POST /api/exhibitions/{id}/{publish,withdraw}` | 仅本人，传 `{"expectedVersion":当前版本号}`，公开前复核全部展项；版本冲突 409。 |

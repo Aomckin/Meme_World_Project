@@ -62,6 +62,16 @@ final class Drawings {
         return png(image);
     }
 
+    static byte[] sunset(int n) throws IOException {
+        var image = new BufferedImage(180,120,BufferedImage.TYPE_INT_RGB);
+        var g = image.createGraphics();
+        g.setColor(new Color(0xe5b587 + n)); g.fillRect(0,0,180,120);
+        g.setColor(new Color(0xffedc5)); g.fillOval(20 + n%110,12 + n%36,36,36);
+        g.setColor(new Color(0x35615b)); g.fillPolygon(new int[]{0,60,116,180,180,0},new int[]{76,50,80,54,120,120},6);
+        g.dispose();
+        return png(image);
+    }
+
     private static byte[] png(BufferedImage image) throws IOException {
         var out = new ByteArrayOutputStream();
         ImageIO.write(image, "png", out);

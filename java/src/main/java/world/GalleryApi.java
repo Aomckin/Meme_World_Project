@@ -47,9 +47,14 @@ class GalleryApi {
     @GetMapping("/api/collection")
     List<Catalog.Entry> collection(Principal user) { return catalog.collection(user.getName()); }
 
+    @GetMapping("/api/collection/ids")
+    List<Long> savedIds(Principal user) { return catalog.savedIds(user.getName()); }
+
     @PostMapping("/api/collection/{id}")
     @Transactional
-    void collect(Principal user, @PathVariable long id) {
+    void collect(Principal user, @PathVariable long id, @RequestParam(required=false) Long exhibitionId) {
+        if (exhibitionId != null && catalog.publicExhibit(exhibitionId, id) == null)
+            throw new Problem(404, "展览已撤回或展项已移出，请刷新展览。");
         if (catalog.lockActive(id) == null) throw Problem.missing();
         catalog.collect(user.getName(), id);
     }

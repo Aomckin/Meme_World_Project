@@ -24,6 +24,40 @@ CREATE TABLE IF NOT EXISTS collection_entry (
   FOREIGN KEY (artifact_id) REFERENCES artifact(id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
+-- Old entries have no recorded collection time. Never invent one on upgrade or re-collect.
+CREATE TABLE IF NOT EXISTS collection_time (
+  username VARCHAR(32) NOT NULL,
+  artifact_id BIGINT NOT NULL,
+  collected_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+  PRIMARY KEY (username,artifact_id),
+  FOREIGN KEY (username,artifact_id) REFERENCES collection_entry(username,artifact_id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS collection_tag (
+  username VARCHAR(32) NOT NULL,
+  artifact_id BIGINT NOT NULL,
+  tag VARCHAR(24) COLLATE utf8mb4_bin NOT NULL,
+  PRIMARY KEY (username,artifact_id,tag),
+  FOREIGN KEY (username,artifact_id) REFERENCES collection_entry(username,artifact_id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS collection_folder (
+  id BIGINT PRIMARY KEY AUTO_INCREMENT,
+  username VARCHAR(32) NOT NULL,
+  name VARCHAR(40) COLLATE utf8mb4_bin NOT NULL,
+  UNIQUE (username,name),
+  UNIQUE (username,id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS folder_entry (
+  username VARCHAR(32) NOT NULL,
+  folder_id BIGINT NOT NULL,
+  artifact_id BIGINT NOT NULL,
+  PRIMARY KEY (username,folder_id,artifact_id),
+  FOREIGN KEY (username,folder_id) REFERENCES collection_folder(username,id) ON DELETE CASCADE,
+  FOREIGN KEY (username,artifact_id) REFERENCES collection_entry(username,artifact_id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
 CREATE TABLE IF NOT EXISTS exhibition (
   id BIGINT PRIMARY KEY AUTO_INCREMENT,
   owner VARCHAR(32) NOT NULL,
