@@ -4,6 +4,9 @@
 /.env
 /.env.*
 /backups/
+*.mwworld
+*.mwworld.partial
+*.mwalbum
 *.db
 *.db-*
 *.sqlite*

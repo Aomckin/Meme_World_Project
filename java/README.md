@@ -34,6 +34,24 @@ Windows x64，需 PowerShell 7、JDK 21、MySQL 8.0 程序目录。默认读取 
 
 [离线取样器](src/test/java/world/VaultSampleExport.java)不在运行包和默认测试清单中。只有再次明确获准、确认 Vault 已正常停写、目标不存在且本机运行目录已初始化时，才在 `java/` 执行 `.\mvnw.cmd -ntp -B '-Dtest=VaultSampleExport' '-Dworld.export=originals-200' test`。有事务旁文件时停止，不要手动删除它们。按默认仓有效图片索引抽样、只读核验原件 SHA-256、完整解码、等比筛选、生成预览并核对字节，满 200 张才启用快照。不覆盖旧样本，不从试展写入公共馆藏。
 
+## 整馆备份与独立恢复
+
+这是管理员的**本机离线**工具，不是单个账号的数据导出。请先在启动窗口按 Ctrl+C 停服务，确认相应 MySQL 已停。不要在归档期间启动其他 World 进程。以下命令均在仓库根目录运行，`spring` 换成从未用过的副本名，`-File` 换成实际备份路径：
+
+```powershell
+# 默认在 backups/ 下按时间生成新文件。记下输出的路径。
+pwsh -NoProfile -File java/archive.ps1 backup
+# 如果已有备份，从这里开始。check 不启动 MySQL，只检查包头、架构版本与完整性。
+pwsh -NoProfile -File java/archive.ps1 check -File '.\backups\world-main-20261220-120000.mwworld'
+pwsh -NoProfile -File java/archive.ps1 restore -File '.\backups\world-main-20261220-120000.mwworld' -Name spring
+pwsh -NoProfile -File java/archive.ps1 open -Name spring
+```
+
+- **确认恢复成功**：恢复只写新目录 `.runtime/copy-spring/`，MySQL 为 `127.0.0.1:13318`，网页为 `http://127.0.0.1:18013`。一次只开一个副本。重新登录，检查「恢复副本」提示、原有收藏与展览，近看原图。旧登录会话和策展授权不沿用。修改只留在副本，普通启动仍开原馆。按 Ctrl+C 停止后，`backup -Name spring` 可另存副本。若异常中断，用 `pwsh -NoProfile -File java/mysql-lab.ps1 status -Copy copy-spring` 查库，确认后将 `status` 改为 `stop` 停库。
+- **备份范围**：[归档器](src/main/java/world/WorldArchive.java)打包 16 张业务表、所有登记的原图（含下架）和已完成的缩略图。不含浏览器私藏、试展、连接配置或 Redis 缓存。包内有密码摘要、私人文字和媒体，**未加密**。只用可信来源的包，另存至受保护的介质，校验不证明来源。
+- **失败处理**：出现未完成写入或运行中的任务时，重新开对应的馆，让任务完成后再停馆备份。缺图或原图不匹配时先核对源馆，不用空目录代替。目标文件、恢复目录均不覆盖。恢复失败时保留现场，查明原因后换新名称重试；只有完整恢复并写入成功标记的副本才可打开。
+- **版本兼容**：`.mwworld` v1 要求归档格式与打包时的 [schema.sql](src/main/resources/schema.sql) 内容摘要一致（统一 CRLF 为 LF，注释变化也会影响摘要）。请随备份另记当时的 Git 提交号，若工作区未提交还须保留相应源码。遇到版本不符，先在独立目录用原版本恢复核验；不跳过校验、不在原馆上试迁移。没有跨版本自动迁移或原地覆盖恢复。
+
 ## 复现
 
 从 `Meme World Project` 根目录运行（任选一次验证方式）：
@@ -43,6 +61,8 @@ Windows x64，需 PowerShell 7、JDK 21、MySQL 8.0 程序目录。默认读取 
 pwsh -NoProfile -File java/run.ps1 -Check
 # 真实 MySQL 实验库 + JUnit + 临时 Redis 进程
 pwsh -NoProfile -File java/verify.ps1
+# 独立演练：双邀请账号和自制图，从测试库备份、校验并恢复到新副本，不与其他验收模式组合
+pwsh -NoProfile -File java/verify.ps1 -Recovery
 # Java Playwright 使用已安装的 Edge，含 20 次并发 HTTP 和合成图漫游
 pwsh -NoProfile -File java/verify.ps1 -Browser
 # 另起空实验库，5 张自制图：浏览器授权、HTTP 草稿操作、冲突保留、3D 与撤权，不调模型
@@ -57,7 +77,11 @@ pwsh -NoProfile -File java/verify.ps1 -Browser -Study
 
 `-Browser` 覆盖同账号 240 件自制作品的工作台，以及另一个账号从本机私藏确认贡献的独立原件。仅在此次 `18012` 测试进程将每账号上传额度设为 300 次/分钟。普通服务和独立策展回归仍默认 30 次/分钟。测试图和私人试展无关。
 
+[恢复演练](verify-recovery.ps1)起点为 `world_java_test` 和独立媒体目录。它另外占用 `18013` 和 `13318`，只在全新的 `.runtime/copy-drill-*/` 中创建恢复实例，不清空或替换原馆。脚本结束后保留演练副本和 `.runtime/recovery-test-*/` 中的合成包，每次运行需要额外磁盘空间。
+
 ## 本机私藏的边界
+
+[私藏备份](src/main/resources/static/local-backup.js)只接受 `.mwalbum` v1，包含账号名、记录号、创建时间、原图及私人整理信息。导出从当前账号重新读取全部记录；恢复先校验完整性、账号、字段和图片，再由用户确认，在单次 IndexedDB 事务中按记录号补缺。同图不同记录可并存，导入旧包可能找回曾移除的记录，不会覆盖现有编辑。限制见[使用说明](../README.md#备份与恢复两份数据分别保存)。同名检查不能证明身份或文件来源。不同名称的恢复馆在相同端口使用各自的 IndexedDB 名称。
 
 [本机私藏](src/main/resources/static/local.js)仅向普通会员展示。使用当前来源的 IndexedDB `world-local-album`，`pictures` 以 `(owner,id)` 为键，按当前登录名索引读取。每次进入或手动刷新读出该账号的记录，在内存中过滤，每页显示 12 张；原图是 Blob，预览与单张导出用临时 URL。提交本地事务成功才提示保存，旧页面的编辑和移除会比对记录版本。浏览器禁用存储或容量不足时不转为上传，不保证清理站点数据后可恢复。
 

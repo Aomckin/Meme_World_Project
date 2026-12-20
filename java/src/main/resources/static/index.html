@@ -16,6 +16,7 @@
   <script defer src="/desk.js"></script>
   <link rel="stylesheet" href="/desk.css">
   <script defer src="/local.js"></script>
+  <script defer src="/local-backup.js"></script>
   <link rel="stylesheet" href="/local.css">
 </head>
 <body>
@@ -34,6 +35,7 @@
     </div>
   </header>
   <main class="wrap">
+    <p id="recovery-notice" hidden></p>
     <section class="intro" aria-labelledby="title">
       <div>
         <div class="eyebrow" id="eyebrow">01　／　PUBLIC ARCHIVE</div>
@@ -121,7 +123,15 @@
   <template id="local-tools">
     <div class="local-tools">
       <label><input type="search" id="local-search" placeholder="在本机搜标题、标签或描述" aria-label="检索本机私藏" autocomplete="off" spellcheck="false"></label>
-      <small><b id="local-owner"></b>不是加密备份。清除站点数据、浏览器回收空间或关闭隐私窗口可能丢失私藏，请另存原图。</small>
+      <small><b id="local-owner"></b>清除站点数据、浏览器回收空间或关闭隐私窗口可能丢失私藏。请定期导出并妥善保管。</small>
+      <details id="album-backup">
+        <summary>备份与恢复</summary>
+        <small>导出当前账号全部私藏，不受筛选影响。包含账号名、记录号、原图、标题、标签、描述和收藏时间。<strong>备份未加密，请勿分享。</strong></small>
+        <small>只恢复可信的同名账号备份。校验只能发现损坏，不能证明来源。确认后仅补入缺少的记录，已有记录不覆盖，全程不上传。</small>
+        <small>单个 .mwalbum 包最多 200 件、64 MiB、合计 2.4 亿像素；单图 PNG / JPEG，最多 8 MiB、1200 万像素。超限不生成部分备份。</small>
+        <div><button id="album-export" type="button">导出全部私藏</button><button id="album-import" type="button">从备份恢复…</button></div>
+        <input id="album-file" type="file" accept=".mwalbum" hidden>
+      </details>
     </div>
   </template>
   <template id="local-card">

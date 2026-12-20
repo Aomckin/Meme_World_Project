@@ -2,11 +2,13 @@
 
 // A site-local cache, not an access-control boundary against someone using the same browser profile.
 // Only read the active member's records. Resolve writes on commit, not on request success.
-async function localRecords(owner, change) {
+async function localRecords(owner, change, limit) {
   if (!owner || user?.username !== owner || user.admin || room !== 'local') throw new Error('请先登录个人账号。');
   try {
     const db = await new Promise((resolve, reject) => {
-      const request = indexedDB.open('world-local-album', 1);
+      // Recovery copies reuse a port, but must not inherit another copy's same-name member album.
+      const scope = user.recovery ? `-copy-${user.recovery}` : '';
+      const request = indexedDB.open('world-local-album'+scope, 1);
       request.onupgradeneeded = () => {
         const store = request.result.createObjectStore('pictures', {keyPath:['owner','id']});
         store.createIndex('by-owner', 'owner');
@@ -22,8 +24,19 @@ async function localRecords(owner, change) {
         tx.oncomplete = () => resolve(result);
         tx.onabort = () => reject(tx.error || new Error('另一页已更改或移除了这件私藏。请刷新后再试。'));
         if (!change) {
-          const query = store.index('by-owner').getAll(owner);
+          const query = store.index('by-owner').getAll(owner,limit);
           query.onsuccess = () => { result = query.result; };
+        } else if (change.restore) {
+          // Check and insert in one transaction, including keys added by other tabs since confirmation.
+          result = 0;
+          for (const entry of change.restore) {
+            const key = store.getKey([owner,entry.id]);
+            key.onsuccess = () => {
+              if (key.result !== undefined) return;
+              store.add({...entry,owner,revision:crypto.randomUUID()});
+              result++;
+            };
+          }
         } else if (!change.original) {
           store.add(change.saved);
         } else {
@@ -43,6 +56,32 @@ async function localRecords(owner, change) {
     if (error.name === 'Error') throw error;
     throw new Error('无法读写本机私藏。请允许站点存储并检查剩余空间，图片不会转为上传。');
   }
+}
+
+// Check both a picked file and each backup image against the same limits. Keep only the bytes.
+async function readLocalPicture(source) {
+  const type = source.type;
+  if (!['image/png','image/jpeg'].includes(type) || source.size > 8*1024*1024) {
+    throw new Error('请选择不超过 8 MiB 的 PNG 或 JPEG 图片。');
+  }
+  // Snapshot picked files without their names. Album blobs already contain immutable image bytes.
+  const picture = source instanceof File ? new Blob([await source.arrayBuffer()],{type}) : source;
+  const bytes = new Uint8Array(await picture.slice(0,8).arrayBuffer());
+  const signature = type === 'image/png' ? [137,80,78,71,13,10,26,10] : [255,216,255];
+  const invalid = '无法读取图片，请检查 PNG 或 JPEG 原图是否损坏。';
+  if (!signature.every((value,i) => bytes[i] === value)) throw new Error(invalid);
+  const image = new Image();
+  try {
+    await new Promise((resolve,reject) => {
+      image.onload = resolve;
+      image.onerror = () => reject(new Error(invalid));
+      image.src = URL.createObjectURL(picture);
+    });
+    const pixels = image.naturalWidth * image.naturalHeight;
+    if (pixels > 12000000) throw new Error('图片超出 1200 万像素，请缩小后再试。');
+    await image.decode();
+    return {picture,pixels};
+  } finally { URL.revokeObjectURL(image.src); }
 }
 
 const localEditor = $('#local-editor');
@@ -85,6 +124,7 @@ async function openLocal() {
   items.sort((a,b) => b.created - a.created);
   $('#desk-filters').append(clone('#local-tools'));
   $('#local-owner').textContent = `仅此浏览器 · ${owner} · 不上传、不跨设备同步`;
+  bindAlbumBackup(owner);
   const search = $('#local-search');
   let page = 0;
   const size = 12;
@@ -114,29 +154,15 @@ async function openLocal() {
       error.textContent = '';
       clearLocalPreview();
       if (!file) return;
-      if (!['image/png','image/jpeg'].includes(file.type) || file.size > 8*1024*1024) {
-        error.textContent = '请选择不超过 8 MiB 的 PNG 或 JPEG 图片。';
-        return;
-      }
       try {
-        // Snapshot bytes rather than persisting a reference to the source file or its name.
-        const bytes = new Uint8Array(await file.arrayBuffer());
+        const checked = await readLocalPicture(file);
         if (image.files[0] !== file) return;
-        const signature = file.type === 'image/png' ? [137,80,78,71,13,10,26,10] : [255,216,255];
-        if (!signature.every((value,i) => bytes[i] === value)) throw new Error();
-        const blob = new Blob([bytes], {type:file.type});
-        localPreview.src = URL.createObjectURL(blob);
-        await localPreview.decode();
-        if (image.files[0] !== file) return;
-        if (localPreview.naturalWidth * localPreview.naturalHeight > 12000000) {
-          error.textContent = '图片超出 1200 万像素，请缩小后再试。';
-          return;
-        }
-        picture = blob;
+        picture = checked.picture;
+        localPreview.src = URL.createObjectURL(picture);
         localPreview.hidden = save.disabled = false;
         if (!title.value) title.value = file.name.replace(/\.[^.]+$/, '').slice(0,120);
-      } catch {
-        if (image.files[0] === file) error.textContent = '无法读取这张图片，请重新选择 PNG 或 JPEG 原图。';
+      } catch (reason) {
+        if (image.files[0] === file) error.textContent = reason.message;
       }
     };
     edit.onsubmit = event => {
@@ -145,7 +171,7 @@ async function openLocal() {
       run(save, async () => {
         const saved = {
           owner, id: original?.id ?? crypto.randomUUID(), created: original?.created ?? Date.now(),
-          revision: (original?.revision ?? 0) + 1, picture, title: title.value.trim(),
+          revision: crypto.randomUUID(), picture, title: title.value.trim(),
           tags: [...new Set(tags.value.split(/[,，]/).map(tag => tag.trim()).filter(Boolean))],
           description: description.value.trim()
         };

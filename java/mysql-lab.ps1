@@ -1,7 +1,13 @@
 #requires -Version 7.0
-param([ValidateSet('start','stop','status')][string]$Action = 'status')
+param([ValidateSet('start','stop','status')][string]$Action = 'status',
+      [ValidatePattern('^copy-[a-z0-9][a-z0-9_-]{0,39}$')][string]$Copy)
 $ErrorActionPreference = 'Stop'
-$root = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../.runtime/java-mysql'))
+$runtime = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../.runtime'))
+if ($Copy) {
+    $runtime = Join-Path $runtime $Copy
+    if (!(Test-Path -LiteralPath $runtime -PathType Container) -or (Get-Item -LiteralPath $runtime).LinkType) { throw 'Expected a real, reserved recovery directory.' }
+}
+$root = Join-Path $runtime 'java-mysql'
 $bin = if ($env:WORLD_MYSQL_BIN) { $env:WORLD_MYSQL_BIN } else { 'C:\Program Files\MySQL\MySQL Server 8.0\bin' }
 $server = Join-Path $bin 'mysqld.exe'
 $admin = Join-Path $bin 'mysqladmin.exe'
@@ -9,7 +15,7 @@ $data = Join-Path $root 'data'
 $pidPath = Join-Path $root 'lab.pid'
 $cfg = Join-Path $root 'control.cnf'
 $props = Join-Path $root 'client.properties'
-$port = 13317
+$port = if ($Copy) { 13318 } else { 13317 }
 function Get-LabProcess {
     if (!(Test-Path -LiteralPath $pidPath)) { return }
     $serverId = [int](Get-Content -LiteralPath $pidPath -Raw)

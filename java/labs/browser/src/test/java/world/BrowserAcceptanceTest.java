@@ -452,11 +452,90 @@ class BrowserAcceptanceTest {
         ready(p,count);
     }
 
+    private FilePayload exportAlbum(Page p) throws Exception {
+        p.click("#album-backup summary");
+        assertTrue(p.isVisible("#album-backup strong:has-text('未加密')"));
+        assertEquals(true,p.evaluate("document.documentElement.scrollWidth<=innerWidth"));
+        var download=p.waitForDownload(()->p.click("#album-export"));
+        assertTrue(download.suggestedFilename().endsWith(".mwalbum"));
+        return new FilePayload(download.suggestedFilename(),"application/octet-stream",java.nio.file.Files.readAllBytes(download.path()));
+    }
+
+    private void importAlbum(Page p,FilePayload file,String expected,int count) {
+        if (!p.isVisible("#album-import")) p.click("#album-backup summary");
+        p.waitForFileChooser(()->p.click("#album-import")).setFiles(file);
+        p.waitForSelector("#message:has-text('"+expected+"')");
+        ready(p,count);
+    }
+
+    // A valid checksum is not authorization or proof that the manifest and images are sound.
+    private FilePayload changedAlbum(FilePayload file,java.util.function.Consumer<JsonArray> change) throws Exception {
+        int end=32;
+        while (file.buffer[end]!='\n') end++;
+        var utf8=java.nio.charset.StandardCharsets.UTF_8;
+        var manifest=JsonParser.parseString(new String(file.buffer,32,end-32,utf8)).getAsJsonObject();
+        change.accept(manifest.getAsJsonArray("entries"));
+        var body=new java.io.ByteArrayOutputStream();
+        body.writeBytes(manifest.toString().getBytes(utf8));
+        body.write(file.buffer,end,file.buffer.length-end);
+        var result=new java.io.ByteArrayOutputStream();
+        result.writeBytes(java.security.MessageDigest.getInstance("SHA-256").digest(body.toByteArray()));
+        body.writeTo(result);
+        return new FilePayload("changed.mwalbum",file.mimeType,result.toByteArray());
+    }
+
+    private void restoreAlbum(Browser browser,FilePayload backup,byte[] original) throws Exception {
+        try (var fresh=browser.newContext(new Browser.NewContextOptions().setLocale("zh-CN").setViewportSize(375,812))) {
+            fresh.setDefaultTimeout(18000);
+            var p=fresh.newPage();
+            p.onPageError(errors::add);
+            p.navigate(ORIGIN);ready(p,2);
+            loginToShelf(p,"visitor","gallery-b",0);
+            var requests=new ArrayList<String>();
+            fresh.onRequest(r->{if(r.url().startsWith("http")) requests.add(r.url());});
+            fresh.setOffline(true);
+            var prompts=new ArrayList<String>();
+            p.onDialog(d->{
+                prompts.add(d.message());
+                if (prompts.size()==1) d.dismiss(); else d.accept();
+            });
+            var broken=backup.buffer.clone();
+            broken[broken.length-1]^=1;
+            importAlbum(p,new FilePayload("broken.mwalbum",backup.mimeType,broken),"校验失败",0);
+            importAlbum(p,changedAlbum(backup,entries->{while (entries.size()<201) entries.add(entries.get(0));}),"超过 200 件",0);
+            importAlbum(p,changedAlbum(backup,entries->entries.get(2).getAsJsonObject().add("id",entries.get(0).getAsJsonObject().get("id"))),"记录无效",0);
+            importAlbum(p,changedAlbum(backup,entries->entries.get(2).getAsJsonObject().addProperty("type","image/jpeg")),"无法读取图片",0);
+            assertTrue(prompts.isEmpty());
+            importAlbum(p,backup,"已取消恢复",0);
+            assertTrue(prompts.getFirst().contains("3 件") && prompts.getFirst().contains("visitor"));
+            p.click("#refresh");ready(p,0);
+            importAlbum(p,backup,"新增 3 件，跳过已有 0 件",3);
+            // Same order and bytes, including UUIDs, millisecond timestamps, private fields and all originals.
+            assertArrayEquals(backup.buffer,exportAlbum(p).buffer);
+            p.fill("#local-search","下一趟");ready(p,1);
+            assertEquals("留在本机的落日",p.textContent("#works h3"));
+            assertEquals(List.of("远行","海边"),p.locator(".personal span").allTextContents());
+            var download=p.waitForDownload(()->p.click(".local-export"));
+            assertArrayEquals(original,java.nio.file.Files.readAllBytes(download.path()));
+            p.click(".local-edit");p.fill("#local-editor [name=title]","恢复后改名");
+            p.click("#local-editor .primary");ready(p,1);
+            p.fill("#local-search","松林");p.click(".local-delete");ready(p,0);
+            saveLocal(p,original,"同图不同记录",3);
+            importAlbum(p,backup,"新增 1 件，跳过已有 2 件",4);
+            importAlbum(p,backup,"新增 0 件，跳过已有 3 件",4);
+            p.click("#refresh");ready(p,4);
+            assertEquals(Set.of("同图不同记录","恢复后改名","松林来信","月光下的站台"),new HashSet<>(p.locator("#works h3").allTextContents()));
+            assertTrue(requests.isEmpty(),requests.toString());
+        }
+        System.out.println("PASS local backup: new offline context, integrity, cancel, exact round trip, same-image IDs and edit-safe repeat restore");
+    }
+
     private void localAlbum(Page p,Page admin) throws Exception {
         assertFalse(p.isVisible("[data-room=local]"));
         assertFalse(admin.isVisible("[data-room=local]"));
         loginToShelf(p,"visitor","gallery-b",0);
         var original=Drawings.sunset(729);
+        FilePayload backup;
         var http=new ArrayList<String>();
         java.util.function.Consumer<Request> listen=r->{if(r.url().startsWith("http")) http.add(r.method()+" "+r.url());};
         p.onRequest(listen);
@@ -489,6 +568,7 @@ class BrowserAcceptanceTest {
             p.keyboard().press("Escape");
             var export=p.waitForDownload(()->p.click(".local-export"));
             assertArrayEquals(original,java.nio.file.Files.readAllBytes(export.path()));
+            backup=exportAlbum(p); // Only one card matches the current filter, but all three belong in the download.
             p.click(".local-share button");
             assertTrue(p.inputValue("#upload [name=title]").isEmpty());
             p.fill("#upload [name=title]","取消贡献");
@@ -520,6 +600,8 @@ class BrowserAcceptanceTest {
         assertFalse(other.textContent("body").contains("下一趟"));other.close();
         loginToShelf(p,"curator","gallery-a",0);
         assertFalse(p.textContent("body").contains("下一趟"));
+        importAlbum(p,backup,"备份账号与当前账号不同",0);
+        restoreAlbum(p.context().browser(),backup,original);
         p.click("#session");ready(p,2);
         loginToShelf(p,"visitor","gallery-b",2);
         p.fill("#local-search","海边");ready(p,1);

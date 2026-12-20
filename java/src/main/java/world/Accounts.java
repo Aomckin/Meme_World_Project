@@ -75,7 +75,11 @@ class SessionApi {
 
     private final Members members;
 
-    SessionApi(AuthenticationManager auth, HttpSessionSecurityContextRepository sessions, Members members) {
+    private final String recovery;
+
+    SessionApi(AuthenticationManager auth, HttpSessionSecurityContextRepository sessions, Members members,
+               @org.springframework.beans.factory.annotation.Value("${world.recovery:}") String recovery) {
+        this.recovery = recovery;
         this.auth = auth;
         this.sessions = sessions;
         this.members = members;
@@ -83,11 +87,12 @@ class SessionApi {
 
     record Registration(String username, String password, String invitation) {}
     record Login(String username, String password) {}
-    record Account(String username, boolean admin) {}
+    @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_EMPTY)
+    record Account(String username, boolean admin, String recovery) {}
 
     @GetMapping("/api/me")
     Account me(Authentication user) {
-        return new Account(user.getName(), user.getAuthorities().stream().anyMatch(a -> a.getAuthority().equals("ROLE_ADMIN")));
+        return new Account(user.getName(), user.getAuthorities().stream().anyMatch(a -> a.getAuthority().equals("ROLE_ADMIN")), recovery);
     }
 
     @PostMapping("/api/register")

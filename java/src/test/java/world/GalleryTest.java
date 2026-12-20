@@ -453,6 +453,64 @@ class GalleryTest {
         assertThat(store.read(key())).isEqualTo(image);
     }
 
+    private void archive(Path media, Path target) throws Exception {
+        try (var connection = db.getDataSource().getConnection()) {
+            WorldArchive.backup(connection,media,target);
+        }
+    }
+
+    @Test void archiveRefusesMissingMismatchedAndIncompleteMedia(@TempDir Path dir) throws Exception {
+        long id = intake.contribute("visitor",UUID.randomUUID(),"备份",image).artifactId();
+        drain();
+        Path target = dir.resolve("pair.mwworld");
+        var empty = Files.createDirectory(dir.resolve("empty"));
+        assertThatThrownBy(() -> archive(empty,target)).isInstanceOf(IOException.class).hasMessageContaining("Missing");
+        var wrong = Files.createDirectory(dir.resolve("wrong"));
+        Files.write(wrong.resolve(key()),Pictures.thumbnail(image));
+        assertThatThrownBy(() -> archive(wrong,target)).isInstanceOf(IOException.class).hasMessageContaining("does not match");
+        var incomplete = Files.createDirectory(dir.resolve("incomplete"));
+        Files.write(incomplete.resolve(key()),image);
+        assertThat(catalog.media(id).thumbnail()).isNotNull();
+        assertThatThrownBy(() -> archive(incomplete,target)).isInstanceOf(IOException.class).hasMessageContaining("Missing");
+        assertThat(target).doesNotExist();
+        try (var files = Files.list(dir)) { assertThat(files.filter(Files::isRegularFile)).isEmpty(); }
+    }
+
+    @Test void archiveRejectsDifferentSchemaEvenWithValidChecksum(@TempDir Path dir) throws Exception {
+        var body = new ByteArrayOutputStream();
+        try (var out = new java.io.DataOutputStream(body)) {
+            out.writeUTF("Meme World / server / 1");
+            out.writeUTF("0".repeat(64));
+            out.write(java.security.MessageDigest.getInstance("SHA-256").digest(body.toByteArray()));
+        }
+        Path archive = Files.write(dir.resolve("different-schema.mwworld"), body.toByteArray());
+        assertThatThrownBy(() -> WorldArchive.check(archive)).isInstanceOf(IOException.class).hasMessageContaining("schema version");
+    }
+
+    @Test void archiveRejectsUnfinishedWorkAndNeverReplacesFiles(@TempDir Path dir) throws Exception {
+        intake.contribute("visitor",UUID.randomUUID(),"快照",image);
+        Path target = dir.resolve("pair.mwworld");
+        var lease = jobs.claim();
+        assertThatThrownBy(() -> archive(root,target)).isInstanceOf(IOException.class).hasMessageContaining("Unfinished");
+        jobs.execute(lease);
+        db.update("UPDATE upload_attempt SET state='WRITING'");
+        assertThatThrownBy(() -> archive(root,target)).isInstanceOf(IOException.class).hasMessageContaining("Unfinished");
+        assertThat(target).doesNotExist();
+        db.update("UPDATE upload_attempt SET state='PUBLISHED'");
+        archive(root,target);
+        byte[] original = Files.readAllBytes(target);
+        assertThatThrownBy(() -> archive(root,target)).isInstanceOf(IOException.class);
+        assertThat(Files.readAllBytes(target)).isEqualTo(original);
+        var truncated = Files.write(dir.resolve("cut.mwworld"),java.util.Arrays.copyOf(original,original.length-1));
+        assertThatThrownBy(() -> WorldArchive.check(truncated)).isInstanceOf(IOException.class);
+        try (var connection = db.getDataSource().getConnection()) {
+            assertThatThrownBy(() -> WorldArchive.restore(connection,dir.resolve("unused"),target))
+                .isInstanceOf(IOException.class).hasMessageContaining("unused database");
+        }
+        assertThat(dir.resolve("unused")).doesNotExist();
+        assertThat(count("artifact")).isOne();
+    }
+
     @Test void explicitConsentAndRealImageRequired() throws Exception {
         var user = login("visitor", "gallery-b");
         for (String destination : List.of("private", "public")) {

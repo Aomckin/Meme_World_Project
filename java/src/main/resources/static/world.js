@@ -89,6 +89,9 @@ function setUser(current) {
   $('#study-link').hidden = true;
   const identity = $('#identity');
   identity.textContent = user?.username || '';
+  const recovery = $('#recovery-notice');
+  recovery.hidden = !user?.recovery;
+  recovery.textContent = user?.recovery ? `恢复副本 · ${user.recovery}　这里的修改不会写回原馆。` : '';
   identity.hidden = !user;
   identity.disabled = !!user?.admin;
   identity.title = user && !user.admin ? `进入 ${user.username} 的展馆` : '';

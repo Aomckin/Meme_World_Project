@@ -35,6 +35,11 @@ public class World {
     }
 
     public static void main(String[] args) {
+        if (args.length > 0 && args[0].equals("archive")) {
+            // Offline maintenance must never start HTTP, schema initialization or scheduled jobs.
+            WorldArchive.run(args);
+            return;
+        }
         SpringApplication.run(World.class, args);
     }
 }

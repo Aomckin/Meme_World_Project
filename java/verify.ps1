@@ -1,5 +1,6 @@
 #requires -Version 7.0
-param([switch]$Browser, [switch]$Study, [switch]$Curation, [string]$LiveZhaoXi)
+param([switch]$Browser, [switch]$Study, [switch]$Curation, [string]$LiveZhaoXi, [switch]$Recovery)
+if ($Recovery -and ($Browser -or $Study -or $Curation -or $LiveZhaoXi)) { throw 'Recovery requires its own disposable fixtures.' }
 if (($Curation -or $LiveZhaoXi) -and ($Browser -or $Study)) { throw 'Curation requires a separate empty test lab.' }
 if ($LiveZhaoXi) {
     $Curation = $true
@@ -30,7 +31,7 @@ try {
     Write-Host 'JUnit resets only world_java_test on 127.0.0.1:13317. Do not run in parallel.'
     & .\mvnw.cmd -ntp -B '-Dworld.jar.name=world-verify' package
     if ($LASTEXITCODE) { throw 'Java regression failed.' }
-    if ($Browser -or $Study -or $Curation) {
+    if ($Browser -or $Study -or $Curation -or $Recovery) {
         if ($Study) {
             $env:WORLD_STUDY_TICKET = [Convert]::ToHexString([Security.Cryptography.RandomNumberGenerator]::GetBytes(32)).ToLowerInvariant()
         }
@@ -41,7 +42,7 @@ try {
         $arguments = @('-jar','target/world-verify.jar','--server.address=127.0.0.1',"--server.port=$port", "--world.media=$media",
             '--world.redis.port=0', '--world.upload.shared=false', "--world.upload.limit=$uploadLimit", '--world.upload.window-ms=60000',
             '--spring.datasource.url=jdbc:mysql://127.0.0.1:13317/world_java_test?connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true')
-        if ($Browser) {
+        if ($Browser -or $Recovery) {
             $tickets = & .\invitations.ps1 -Count 2
             $env:WORLD_INVITE_DIGESTS = $tickets.Digests
         }
@@ -60,6 +61,10 @@ try {
             }
         } while (!$ready -and [datetime]::UtcNow -lt $deadline)
         if (!$ready) { throw 'Browser tests require an empty lab.' }
+        if ($Recovery) {
+            & .\verify-recovery.ps1 -Server $proc -Media $media -Invitations $tickets.Codes
+            return
+        }
         $tests = if ($Study -and $Browser) { 'PrivateWalkTest,BrowserAcceptanceTest' } elseif ($Study) { 'PrivateWalkTest' } else { 'BrowserAcceptanceTest' }
         if ($Curation) { $tests = 'CurationBrowserTest' }
         $previousLab = $env:WORLD_LAB_ZHAOXI

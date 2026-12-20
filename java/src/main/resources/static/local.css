@@ -5,8 +5,15 @@
 .local-shelf .intro p { width: auto; max-width: none; grid-column: 1; }
 .local-shelf .hall { display: none; }
 #local-add { grid-area: 1/2/4; }
-.local-tools { display: flex; gap: 14px 22px; align-items: center; padding: 14px 18px; background: #e3e7d9; margin-bottom: 20px; border-left: 3px solid var(--green); }
+.local-tools { display: flex; flex-wrap: wrap; gap: 14px 22px; align-items: center; padding: 14px 18px; background: #e3e7d9; margin-bottom: 20px; border-left: 3px solid var(--green); }
 .local-tools label { flex: 1; }
+#recovery-notice { background: #f5e1c6; padding: 10px 16px; border-left: 3px solid var(--red); overflow-wrap: anywhere; }
+#album-backup { flex-basis: 100%; font-size: .93rem; }
+#album-backup summary { cursor: pointer; font-weight: 600; }
+#album-backup small { display: block; margin: 6px 0; }
+#album-backup strong { color: var(--red); }
+#album-backup div { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+#album-backup button { padding-inline: 12px; background: var(--paper); }
 .local-tools small { flex: 1; color: #4c5547; }
 .local-tools b { display: block; font-weight: 600; }
 .local-shelf .bar { padding: 9px 0 16px; border-color: var(--line); }
