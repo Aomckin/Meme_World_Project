@@ -67,7 +67,9 @@ do {
 if (!$ready) { throw 'Thumbnails did not finish.' }
 $operator = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
 $null = Request POST login @{username='operator';password='gallery-ops'} $operator
-Request POST "admin/holdings/$($ids[2])/suspend" $null $operator
+$report = Request POST reports @{artifactId=$ids[2];category='PRIVACY';detail='演练用的说明'}
+Request POST "admin/reports/$($report.id)/decision" @{outcome='SUSPENDED';reason='演练核对完成'} $operator
+$pending = Request POST reports @{artifactId=$ids[1];category='OTHER';detail='另一条待办'} $other
 Request PUT "collection/$($ids[0])" @{note="只在我的书桌 🍂`n保留引号 ' 和换行"}
 Request PUT "collection/$($ids[0])/curation" @{description='自制月亮';scene='傍晚';mood='安静'}
 Request POST collection/organize @{ids=$ids[0..1];tag='初冬';add=$true}
@@ -129,6 +131,15 @@ Write-Host 'PASS refused damaged archive before provisioning and refused reuse o
     $other = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
     $second = Request POST login $otherAuth $other
     if ($second.admin -or $second.username -ne $otherAuth.username -or (OtherSnapshot) -cne $otherBefore) { throw 'Second member restore differs.' }
+    $mine = @(Request GET reports)
+    $theirs = @(Request GET reports $null $other)
+    $staff = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
+    $null = Request POST login @{username='operator';password='gallery-ops'} $staff
+    $history = @(Request GET admin/actions $null $staff)
+    if ($mine.Count -ne 1 -or $mine[0].id -ne $report.id -or $mine[0].outcome -ne 'SUSPENDED' -or $mine[0].reason -ne '演练核对完成' -or
+        $theirs.Count -ne 1 -or $theirs[0].id -ne $pending.id -or $theirs[0].outcome -or
+        $history.Count -ne 1 -or $history[0].reportId -ne $report.id -or $history[0].reviewer -ne 'operator') { throw 'Report ownership or decision history differs.' }
+    Write-Host 'PASS recovered separate pending and resolved reports with staff history'
     Request GET "exhibitions/$otherDraft" $null $session $headers 404
     Request GET "exhibitions/$draftId" $null $other $headers 404
     Request PUT "collection/folders/$($folder.id)" @{name='不应写入'} $session $headers 404

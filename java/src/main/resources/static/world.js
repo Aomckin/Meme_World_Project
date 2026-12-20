@@ -7,6 +7,8 @@ const rooms = {
   local: ['LOCAL　／　PRIVATE ALBUM', '本机私藏', '图片和整理信息只留在这个浏览器。要办展，请先另行确认公开贡献。'],
   exhibitions: ['03　／　EXHIBITIONS', '主题展览', '挑几件收藏，写一段序言，让别人也能逛逛你的展墙。', '/api/exhibitions'],
   museums: ['04　／　MUSEUMS', '个人展馆', '从一位馆长的展馆出发，逛逛他们公开的展览。', '/api/museums'],
+  reports: ['REPORTS　／　RECEIPTS', '我的举报', '仅显示你提交的举报。处理结果记录当时的决定，作品状态以当前馆藏为准。', '/api/reports'],
+  review: ['REGISTRAR　／　REVIEW', '举报处理', '待处理的举报排在前面。逐条核对作品，处理理由将显示给这条举报的提交人。', '/api/admin/reports'],
   admin: ['05　／　REGISTRAR', '馆藏管理', '下架后暂停展示与下载，保留收藏和备注，恢复后重新开放。', '/api/admin/holdings'],
 };
 const works = $('#works');
@@ -114,6 +116,9 @@ function selectRoom(next) {
   for (const id of ['shelves','desk-filters','pages','selection']) $('#'+id).replaceChildren();
   works.replaceChildren();
   $('#queue').hidden = room !== 'admin';
+  const inbox = $('#report-inbox');
+  inbox.hidden = !user || room !== (user.admin ? 'admin' : 'public');
+  inbox.textContent = user?.admin ? '举报处理' : '我的举报';
   $('#tasks').replaceChildren();
   const [code, name, summary] = rooms[room];
   document.title = `${name} · 迷因世界`;
@@ -146,14 +151,7 @@ function management(item) {
   card.querySelector('span').textContent = item.active ? '在架' : '已下架';
   button.textContent = command;
   button.classList.toggle('danger', item.active);
-  button.onclick = () => {
-    if (!confirm(`确认${command}《${item.title}》？`)) return;
-    run(button, async () => {
-      await api(`/api/admin/holdings/${item.id}/${item.active ? 'suspend' : 'restore'}`, 'POST');
-      await show(room);
-      message(`作品 #${item.id} 已${command}。`);
-    });
-  };
+  button.onclick = () => openDecision(item,item.active ? 'SUSPENDED' : 'RESTORED');
   return card;
 }
 
@@ -211,6 +209,7 @@ function artwork(item, collected) {
   card.querySelector('.download').href = `/media/${item.id}/download`;
   thumbnail(card, item);
   if (room === 'public' && user && !user.admin) {
+    addReportButton(card,item.id,item.title);
     const button = card.querySelector('.collect');
     button.hidden = false;
     if (collected) {
@@ -290,6 +289,7 @@ async function show(next) {
     const items = await api(rooms[room][3]);
     if (room === 'exhibitions') return exhibitionList(items);
     if (room === 'museums') return museumList(items);
+    if (room === 'reports' || room === 'review') return await showReports(items);
     if (room === 'admin') await showJobs();
     if (room === 'mine') return openDesk(items, await api('/api/collection/organization'));
     const ids = new Set(room === 'public' && user && !user.admin ? await api('/api/collection/ids') : []);

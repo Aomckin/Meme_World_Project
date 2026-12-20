@@ -50,7 +50,7 @@ class Accounts {
                 .requestMatchers(HttpMethod.POST, "/api/register").anonymous()
                 .requestMatchers(HttpMethod.GET, "/api/holdings", "/media/**", "/api/exhibitions", "/api/exhibitions/*",
                         "/api/museums", "/api/museums/*").permitAll()
-                .requestMatchers("/api/curation/**", "/api/collection", "/api/collection/**").hasRole("MEMBER")
+                .requestMatchers("/api/curation/**", "/api/collection", "/api/collection/**", "/api/reports", "/api/reports/**").hasRole("MEMBER")
                 .requestMatchers(HttpMethod.PUT, "/api/museums/me").hasRole("MEMBER")
                 .requestMatchers("/api/admin/**").hasRole("ADMIN")
                 .requestMatchers("/api/**").authenticated()

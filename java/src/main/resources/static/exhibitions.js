@@ -215,6 +215,7 @@ async function visit(id) {
     card.querySelector('.plaque').textContent = item.caption;
     card.querySelector('.frame').href = card.querySelector('.original').href = `/media/${item.artifactId}/original`;
     setPicture(card.querySelector('img'), item.artifactId, item.title);
+    if (show.published && user && !user.admin) addReportButton(card,item.artifactId,item.title);
     const button = card.querySelector('.collect');
     button.hidden = !!user?.admin;
     if (!user) {

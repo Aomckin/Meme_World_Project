@@ -60,6 +60,22 @@ nav [aria-current] { color: white; border-color: #e3b879; }
 .bar, .row, footer .wrap { justify-content: space-between; }
 .bar { padding: 15px 0; border-top: 1px solid var(--ink); }
 .bar h2 { font-size: 1.2rem; }
+.bar { flex-wrap: wrap; }
+#report-inbox { margin-left: auto; color: var(--gold); }
+.report-work { color: var(--muted); }
+.case-form { grid-template-columns: minmax(0,1fr); }
+.case-form select { display: block; width: 100%; padding: 9px; margin-top: 5px; font: inherit; color: inherit; background: #fffef9; border: 1px solid var(--line); }
+.report-card { grid-column: 1 / -1; padding: clamp(16px,3vw,26px); border-left: 4px solid var(--line); }
+.report-card.pending { border-left-color: var(--gold); }
+.report-card .row { flex-wrap: wrap; gap: 8px; }
+.report-card h3 { margin: 8px 0; font-size: 1.17rem; }
+.report-card p { white-space: pre-wrap; }
+.report-card .reply { margin-top: 12px; padding: 12px; background: #e5ebdf; }
+.report-card a { text-decoration: underline; color: var(--gold); }
+.report-card .case-actions { margin-top: 14px; display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+#moderation-log { margin-bottom: 16px; }
+#moderation-log summary { cursor: pointer; color: var(--gold); }
+#moderation-log p { border-top: 1px solid var(--line); padding: 10px 0; font-size: .92rem; }
 #message, [role=alert] { padding: 10px 14px; background: #e0e8db; border-left: 3px solid currentColor; }
 #message { margin-bottom: 20px; }
 #message.error, [role=alert] { color: var(--red); background: #f5e1d7; }

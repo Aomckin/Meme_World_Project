@@ -17,7 +17,7 @@ final class WorldArchive {
     // Foreign keys stay enabled during restore. New tables must be reviewed before changing the format.
     private static final List<String> TABLES = List.of("world_member", "asset", "artifact", "collection_entry",
         "collection_time", "collection_tag", "collection_folder", "folder_entry", "exhibition", "exhibit",
-        "upload_attempt", "media_job", "exhibition_revision", "curation_hint", "curation_request", "museum");
+        "upload_attempt", "media_job", "exhibition_revision", "curation_hint", "curation_request", "museum", "artifact_report", "moderation_action");
 
     static void run(String[] args) {
         try {

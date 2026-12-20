@@ -7,6 +7,7 @@
   <link rel="stylesheet" href="/world.css">
   <script defer src="/account-form.js"></script>
   <script defer src="/world.js"></script>
+  <script defer src="/reports.js"></script>
   <script defer src="/exhibitions.js"></script>
   <link rel="stylesheet" href="/exhibitions.css">
   <script defer src="/museums.js"></script>
@@ -76,6 +77,7 @@
         <div id="desk-filters"></div>
         <div class="bar">
           <h2 id="count">正在开馆…</h2>
+          <button id="report-inbox" class="text" hidden></button>
           <button id="refresh" class="text" disabled>↻　刷新</button>
         </div>
         <noscript>请启用 JavaScript 后访问本馆。</noscript>
@@ -101,6 +103,34 @@
   </main>
   <footer><div class="wrap"><span>MEME WORLD　 /　 JAVA</span>本机演示馆 · 只有明确贡献的作品才会进入公共馆藏。</div></footer>
 
+  <dialog id="report-dialog" aria-labelledby="report-heading">
+    <form class="case-form" autocomplete="off">
+      <div class="row"><h2 id="report-heading">举报公开作品</h2><button type="button" class="close" aria-label="取消">×</button></div>
+      <p class="subject"></p>
+      <label>举报原因<select name="category" required autofocus>
+        <option value="">请选择原因</option><option value="PRIVACY">涉及个人隐私</option><option value="RIGHTS">版权或授权问题</option>
+        <option value="CONTENT">不适宜内容</option><option value="OTHER">其他问题</option>
+      </select></label>
+      <label>补充说明（选填）<textarea name="detail" rows="3" maxlength="500" placeholder="请描述作品中的问题，最多 500 字"></textarea></label>
+      <small>说明会交给馆员，不会公开。当前馆员是共用演示账号，请勿填写真实隐私或联系方式。提交不会自动下架作品。</small>
+      <p role="alert"></p><button type="submit" class="primary">提交举报</button>
+    </form>
+  </dialog>
+  <dialog id="decision-dialog" aria-labelledby="decision-heading">
+    <form class="case-form" autocomplete="off">
+      <div class="row"><h2 id="decision-heading"></h2><button type="button" class="close" aria-label="取消">×</button></div>
+      <p class="subject"></p><small></small>
+      <label>处理理由<textarea autofocus name="reason" required rows="3" maxlength="500" placeholder="请说明本次决定，最多 500 字"></textarea></label>
+      <p role="alert"></p><button type="submit" class="primary"></button>
+    </form>
+  </dialog>
+  <template id="report-card">
+    <article class="report-card">
+      <div class="row"><small class="number"></small><strong></strong></div>
+      <h3></h3><p class="detail"></p><p class="reply"></p><small class="handled"></small>
+      <div class="case-actions" hidden><a target="_blank" rel="noopener">核对原图 ↗</a><button class="dismiss">驳回</button><button class="resolve danger"></button></div>
+    </article>
+  </template>
   <dialog id="login" aria-labelledby="login-title">
     <form id="login-form" method="dialog">
       <div class="row"><h2 id="login-title">登录本馆</h2><button type="button" class="close" aria-label="关闭">×</button></div>

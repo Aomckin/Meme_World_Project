@@ -84,14 +84,6 @@ class GalleryApi {
     @GetMapping("/api/admin/holdings")
     List<Catalog.Listing> admin() { return catalog.listings(); }
 
-    @PostMapping("/api/admin/holdings/{id}/{action:suspend|restore}")
-    void manage(@PathVariable long id, @PathVariable String action) {
-        var change = new Artifact();
-        change.id = id;
-        change.active = action.equals("restore");
-        if (catalog.updateById(change) == 0) throw Problem.missing();
-    }
-
     @GetMapping("/api/admin/jobs")
     List<MediaJobs.Status> jobs() { return jobs.status(); }
 

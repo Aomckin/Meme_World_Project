@@ -195,7 +195,18 @@ class BrowserAcceptanceTest {
         b.waitForSelector("#work-"+forest+" .collect:text-is('已收藏')");
         guestCollect(browser,b,id,forest);
         String resource=ORIGIN+"/api/admin/holdings/"+moon;
-        assertTrue(admin.request().post(resource+"/suspend",write()).ok());
+        report(b,"#work-"+moon,"演练：请复核这幅画");
+        admin.click("#report-inbox");admin.waitForSelector(".report-card.pending");
+        assertTrue(admin.getAttribute(".case-actions a","href").endsWith("/"+moon+"/original"));
+        admin.setViewportSize(375,812);
+        picture(admin,"report-review-mobile");
+        decide(admin,".resolve","核对完成，暂停展示");
+        admin.click("#moderation-log summary");
+        assertEquals(4,admin.locator("#moderation-log p").count());
+        assertTrue(admin.textContent("#moderation-log").contains("测试恢复"));
+        assertEquals("SUSPENDED",list(b,"reports").get(0).getAsJsonObject().get("outcome").getAsString());
+        assertEquals(1,list(a,"reports").size());
+        System.out.println("PASS reports: public gallery and wall, private receipt, dismissal, suspension and staff history");
         b.click("#refresh-exhibition");
         b.waitForFunction("!busy && document.querySelectorAll('#wall article').length===1");
         assertEquals(forest,list(b,"exhibitions").get(0).getAsJsonObject().get("coverId").getAsLong());
@@ -674,6 +685,38 @@ class BrowserAcceptanceTest {
         System.out.println("PASS 240 synthetic works: 10 pages, 48-item private tag, 30 limit, cross-page & cross-filter selection order");
     }
 
+    private void report(Page p, String selector, String detail) {
+        p.click(selector+" .report-work");
+        p.selectOption("#report-dialog select","PRIVACY");
+        p.fill("#report-dialog textarea",detail);
+        p.click("#report-dialog .primary");
+        p.waitForSelector(selector+" .report-work:text-is('查看举报')");
+    }
+    private void decide(Page p,String button,String reason) {
+        p.click(button);
+        p.fill("#decision-dialog textarea",reason);
+        p.click("#decision-dialog .primary");
+        p.waitForFunction("!busy && !document.querySelector('#decision-dialog').open");
+    }
+    private void dismissReport(Page a,Page b,Page admin) {
+        a.setViewportSize(375,812);
+        a.click(".report-work");a.click("#report-dialog .close");
+        assertTrue(list(a,"reports").isEmpty());
+        report(a,"#works","请核对 <b>窗边</b>");
+        assertTrue(list(b,"reports").isEmpty());
+        a.click("#report-inbox");a.waitForSelector(".report-card.pending");
+        assertEquals(0,a.locator(".report-card b").count());
+        picture(a,"reports-mobile");
+        admin.click("#report-inbox");admin.waitForSelector(".report-card.pending");
+        assertTrue(admin.textContent(".report-card").contains("请核对 <b>窗边</b>"));
+        assertFalse(admin.textContent(".report-card").contains("私人B"));
+        decide(admin,".dismiss","核对原图后未发现问题");
+        a.click("#refresh");a.waitForSelector(".reply:has-text('未发现问题')");
+        assertEquals("已驳回",a.textContent(".report-card strong"));
+        a.click("[data-room=public]");a.waitForSelector(".report-work");a.setViewportSize(1440,900);
+        admin.click("[data-room=admin]");admin.waitForSelector("#works .record");
+    }
+
     @Test void publicGallery() throws Exception {
         try (var pw=Playwright.create();var browser=edge(pw)) {
             Page admin=login(browser,"operator","gallery-ops");
@@ -704,14 +747,15 @@ class BrowserAcceptanceTest {
             admin.click("#refresh");ready(admin,1);
             admin.click("#queue summary");
             assertTrue(admin.textContent("#tasks").contains("生成缩略图") && admin.textContent("#tasks").contains("清理副本"));
-            admin.click("#works button:text-is('下架')");
+            dismissReport(a,b,admin);
+            decide(admin,"#works button:text-is('下架')","测试直接下架");
             admin.waitForSelector("#works button:text-is('恢复')");
             for (Page p:List.of(a,b)) {
                 p.click("#refresh");ready(p,0);
                 for(String url:urls) assertEquals(404,p.request().get(url).status());
             }
             upload(a,"月夜车站",art,true);
-            admin.click("#works button:text-is('恢复')");
+            decide(admin,"#works button:text-is('恢复')","测试恢复");
             admin.waitForSelector("#works button:text-is('下架')");
             b.setViewportSize(375,812);
             b.click("#refresh");ready(b,1);

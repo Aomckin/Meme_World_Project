@@ -152,3 +152,27 @@ CREATE TABLE IF NOT EXISTS museum (
   intro VARCHAR(600) NOT NULL DEFAULT '',
   published BOOLEAN NOT NULL DEFAULT FALSE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS artifact_report (
+  id BIGINT PRIMARY KEY AUTO_INCREMENT,
+  artifact_id BIGINT NOT NULL,
+  reporter VARCHAR(32) NOT NULL,
+  category ENUM('PRIVACY','RIGHTS','CONTENT','OTHER') NOT NULL,
+  detail VARCHAR(500) NOT NULL,
+  created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+  INDEX report_owner (reporter,artifact_id),
+  FOREIGN KEY (artifact_id) REFERENCES artifact(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- One decision per report. Direct shelf changes are separate events without a report.
+CREATE TABLE IF NOT EXISTS moderation_action (
+  id BIGINT PRIMARY KEY AUTO_INCREMENT,
+  report_id BIGINT UNIQUE,
+  artifact_id BIGINT NOT NULL,
+  reviewer VARCHAR(32) NOT NULL,
+  outcome ENUM('DISMISSED','SUSPENDED','ALREADY_SUSPENDED','RESTORED') NOT NULL,
+  reason VARCHAR(500) NOT NULL,
+  handled_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+  FOREIGN KEY (report_id) REFERENCES artifact_report(id),
+  FOREIGN KEY (artifact_id) REFERENCES artifact(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

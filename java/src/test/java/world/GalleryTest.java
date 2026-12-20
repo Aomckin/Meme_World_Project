@@ -53,7 +53,7 @@ class GalleryTest {
     static void resetTestSchema(JdbcTemplate db) {
         assertThat(db.queryForObject("SELECT CONCAT(DATABASE(),':',@@port,':',CURRENT_USER())", String.class))
             .isEqualTo("world_java_test:13317:world@127.0.0.1");
-        for (String table : List.of("curation_request", "curation_hint", "exhibition_revision", "museum", "exhibit", "exhibition",
+        for (String table : List.of("moderation_action", "artifact_report", "curation_request", "curation_hint", "exhibition_revision", "museum", "exhibit", "exhibition",
                 "media_job", "upload_attempt", "folder_entry", "collection_folder", "collection_tag", "collection_time",
                 "collection_entry", "artifact", "asset", "world_member")) {
             db.update("DELETE FROM world_java_test." + table);
@@ -408,6 +408,82 @@ class GalleryTest {
         web.perform(visibility(path,"publish",owner,2)).andExpect(status().isConflict());
     }
 
+    private org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder reportPost(
+            MockHttpSession session,String path,String body) {
+        return post(path).session(session).header("X-World-Client","java-mvp").contentType("application/json").content(body);
+    }
+
+    @Test void reportsArePrivateAndOnlyAnExplicitDecisionChangesVisibility() throws Exception {
+        var owner=login("curator","gallery-a");
+        var visitor=login("visitor","gallery-b");
+        var staff=login("operator","gallery-ops");
+        long id=intake.contribute("curator",UUID.randomUUID(),"Window",image).artifactId();
+        drain();
+        catalog.edit("curator",id,"PRIVATE_NOTE");
+        String show=createShow(owner,id);
+        web.perform(visibility(show,"publish",owner,1)).andExpect(status().isOk());
+        String body="{\"artifactId\":"+id+",\"category\":\"PRIVACY\",\"detail\":\"private concern\"}";
+        web.perform(get("/api/reports")).andExpect(status().isUnauthorized());
+        web.perform(reportPost(staff,"/api/reports",body)).andExpect(status().isForbidden());
+        web.perform(get("/api/admin/reports").session(owner)).andExpect(status().isForbidden());
+        web.perform(get("/api/admin/actions").session(visitor)).andExpect(status().isForbidden());
+        web.perform(reportPost(visitor,"/api/reports",body.replace("PRIVACY","INVALID"))).andExpect(status().is(422));
+        web.perform(reportPost(visitor,"/api/reports",body.replace("private concern","x".repeat(501)))).andExpect(status().is(422));
+        web.perform(reportPost(visitor,"/api/reports",body)).andExpect(status().isOk());
+        web.perform(reportPost(visitor,"/api/reports",body)).andExpect(status().isConflict());
+        web.perform(get("/api/reports?reporter=visitor").session(owner)).andExpect(content().json("[]"));
+        web.perform(get("/api/admin/reports").session(staff)).andExpect(jsonPath("$[0].detail").value("private concern"))
+            .andExpect(jsonPath("$[0].reporter").doesNotExist()).andExpect(jsonPath("$[0].note").doesNotExist());
+        String path="/api/admin/reports/"+db.queryForObject("SELECT id FROM artifact_report",Long.class)+"/decision";
+        String decision="{\"outcome\":\"SUSPENDED\",\"reason\":\"checked\"}";
+        web.perform(reportPost(owner,path,decision)).andExpect(status().isForbidden());
+        web.perform(reportPost(staff,path,decision.replace("checked","  "))).andExpect(status().is(422));
+        web.perform(reportPost(staff,path,decision.replace("SUSPENDED","RESTORED"))).andExpect(status().is(422));
+        web.perform(get(show)).andExpect(jsonPath("$.items.length()").value(1));
+        assertThat(count("moderation_action")).isZero();
+        web.perform(reportPost(staff,path,decision)).andExpect(status().isOk());
+        web.perform(reportPost(staff,path,decision)).andExpect(status().isConflict());
+        web.perform(reportPost(owner,"/api/reports",body)).andExpect(status().isNotFound());
+        web.perform(get("/api/reports").session(visitor)).andExpect(jsonPath("$[0].reason").value("checked"))
+            .andExpect(jsonPath("$[0].title").doesNotExist());
+        web.perform(get(show)).andExpect(jsonPath("$.items.length()").value(0));
+        web.perform(get("/api/holdings")).andExpect(content().json("[]"));
+        for (var variant : List.of("original","thumbnail","download"))
+            web.perform(get("/media/"+id+"/"+variant)).andExpect(status().isNotFound());
+        web.perform(post("/api/admin/holdings/"+id+"/restore").session(staff).header("X-World-Client","java-mvp")).andExpect(status().isOk());
+        web.perform(get("/api/admin/actions").session(staff)).andExpect(jsonPath("$.length()").value(2))
+            .andExpect(jsonPath("$[0].outcome").value("RESTORED")).andExpect(jsonPath("$[1].reviewer").value("operator"));
+        web.perform(get("/api/reports").session(visitor)).andExpect(jsonPath("$[0].outcome").value("SUSPENDED"));
+        web.perform(get(show)).andExpect(jsonPath("$.items.length()").value(1));
+        assertThat(catalog.collection("curator").getFirst().note()).isEqualTo("PRIVATE_NOTE");
+    }
+
+    @Test void parallelReportsAndReviewsHaveOneWinnerAndOtherMembersKeepTheirOwnCases() throws Exception {
+        var a=login("curator","gallery-a");
+        var b=login("visitor","gallery-b");
+        var staff=login("operator","gallery-ops");
+        long id=intake.contribute("curator",UUID.randomUUID(),"Window",image).artifactId();
+        String body="{\"artifactId\":"+id+",\"category\":\"OTHER\"}";
+        try (var pool=Executors.newFixedThreadPool(2)) {
+            Callable<Integer> file=()->web.perform(reportPost(b,"/api/reports",body)).andReturn().getResponse().getStatus();
+            var first=pool.submit(file);var second=pool.submit(file);
+            assertThat(List.of(first.get(10,TimeUnit.SECONDS),second.get(10,TimeUnit.SECONDS))).containsExactlyInAnyOrder(200,409);
+            String path="/api/admin/reports/"+db.queryForObject("SELECT id FROM artifact_report",Long.class)+"/decision";
+            web.perform(reportPost(a,"/api/reports",body)).andExpect(status().isOk());
+            String other="/api/admin/reports/"+db.queryForObject("SELECT MAX(id) FROM artifact_report",Long.class)+"/decision";
+            String review="{\"outcome\":\"SUSPENDED\",\"reason\":\"first\"}";
+            Callable<Integer> decide=()->web.perform(reportPost(staff,path,review)).andReturn().getResponse().getStatus();
+            var one=pool.submit(decide);var two=pool.submit(decide);
+            assertThat(List.of(one.get(10,TimeUnit.SECONDS),two.get(10,TimeUnit.SECONDS))).containsExactlyInAnyOrder(200,409);
+            assertThat(count("moderation_action")).isOne();
+            web.perform(reportPost(staff,other,review)).andExpect(status().isConflict());
+            web.perform(reportPost(staff,other,review.replace("SUSPENDED","ALREADY_SUSPENDED").replace("first","second")))
+                .andExpect(status().isOk());
+            web.perform(get("/api/reports").session(a)).andExpect(jsonPath("$.length()").value(1)).andExpect(jsonPath("$[0].reason").value("second"));
+            web.perform(get("/api/reports").session(b)).andExpect(jsonPath("$.length()").value(1)).andExpect(jsonPath("$[0].reason").value("first"));
+        }
+    }
+
     @Test void warmRedisPreviewStillRequiresLiveVisibility() throws Exception {
         long id = intake.contribute("curator", UUID.randomUUID(), "缩略图", image).artifactId();
         drain();
@@ -420,10 +496,13 @@ class GalleryTest {
             // Remove the test thumbnail so that only Redis can supply it.
             store.delete(catalog.media(id).thumbnail());
             assertThat(api.media(id, "thumbnail").getBody()).isEqualTo(bytes);
-            api.manage(id, "suspend");
+            var admin = login("operator","gallery-ops");
+            web.perform(post("/api/admin/holdings/"+id+"/suspend").session(admin).header("X-World-Client","java-mvp"))
+                .andExpect(status().isOk());
             assertThatThrownBy(() -> api.media(id, "thumbnail")).isInstanceOf(Problem.class)
                 .extracting(e -> ((Problem)e).status).isEqualTo(404);
-            api.manage(id, "restore");
+            web.perform(post("/api/admin/holdings/"+id+"/restore").session(admin).header("X-World-Client","java-mvp"))
+                .andExpect(status().isOk());
             assertThat(api.media(id, "thumbnail").getBody()).isEqualTo(bytes);
         } finally { server.stop(); }
     }
