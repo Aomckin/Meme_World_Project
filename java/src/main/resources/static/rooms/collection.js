@@ -52,12 +52,14 @@ export function collection(detail, exhibitionId) {
   dialog.querySelector('[data-close]').onclick = () => { if (!busy) dialog.close(); };
   dialog.oncancel = event => { if (busy) event.preventDefault(); };
   dialog.onclose = () => form.reset();
+  const account = accountForm(form,() => true);
   form.onsubmit = event => {
     event.preventDefault();
     if (busy) return;
     const id = work.artifactId;
     run(async () => {
-      user = await request('/api/login','POST',Object.fromEntries(new FormData(form)));
+      const {path,body} = account();
+      user = await request(path,'POST',body);
       channel?.postMessage('changed');
       dialog.close();
       if (user.admin) throw new Error('馆员账号不参与收藏，请使用普通账号。');

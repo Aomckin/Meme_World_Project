@@ -24,7 +24,7 @@ class UploadQuota {
     private final int limit;
     private final long windowMs;
     private record Window(long start, int used) {}
-    // The local demo has only three predefined principals. Never key this by a request parameter.
+    // Only authenticated demo or invited accounts. Never key this by a request parameter.
     private final Map<String, Window> local = new HashMap<>();
 
     UploadQuota(JedisPooled redis, int limit, long windowMs) {

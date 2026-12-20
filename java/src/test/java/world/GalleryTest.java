@@ -55,7 +55,7 @@ class GalleryTest {
             .isEqualTo("world_java_test:13317:world@127.0.0.1");
         for (String table : List.of("curation_request", "curation_hint", "exhibition_revision", "museum", "exhibit", "exhibition",
                 "media_job", "upload_attempt", "folder_entry", "collection_folder", "collection_tag", "collection_time",
-                "collection_entry", "artifact", "asset")) {
+                "collection_entry", "artifact", "asset", "world_member")) {
             db.update("DELETE FROM world_java_test." + table);
         }
     }

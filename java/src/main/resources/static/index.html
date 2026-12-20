@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>公共馆藏 · 迷因世界</title>
   <link rel="stylesheet" href="/world.css">
+  <script defer src="/account-form.js"></script>
   <script defer src="/world.js"></script>
   <script defer src="/exhibitions.js"></script>
   <link rel="stylesheet" href="/exhibitions.css">
@@ -26,7 +27,7 @@
         <button data-room="museums">个人展馆</button>
         <button data-room="admin" hidden>馆藏管理</button>
       </nav>
-      <div class="account"><span id="identity"></span><button id="session" disabled>登录</button></div>
+      <div class="account"><button id="identity" class="text" hidden></button><button id="session" disabled>登录</button></div>
     </div>
   </header>
   <main class="wrap">
@@ -98,11 +99,19 @@
     <form id="login-form" method="dialog">
       <div class="row"><h2 id="login-title">登录本馆</h2><button type="button" class="close" aria-label="关闭">×</button></div>
       <p id="login-intent"></p>
-      <small>独立演示账号（请只使用测试图片）<br>curator / gallery-a　·　visitor / gallery-b<br>馆员 operator / gallery-ops</small>
-      <label>账号<input name="username" autocomplete="username" required autofocus></label>
+      <label>账号<input name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required autofocus></label>
       <label>密码<input name="password" type="password" autocomplete="current-password" required></label>
+      <div data-registration hidden>
+        <small>账号将作为公开署名，注册后不可更改。用英文字母开头，3–24 位，可含数字、短横线和下划线，统一小写。<br>密码至少 12 个字符，最多 72 个 UTF-8 字节。仅限本机，暂不支持找回密码，请勿复用常用密码。</small>
+        <label>确认密码<input name="confirmation" type="password" autocomplete="new-password" disabled required></label>
+        <label>一次性邀请码<input name="invitation" type="password" placeholder="粘贴开馆人提供的 32 位邀请码" autocomplete="off" disabled required></label>
+      </div>
       <p role="alert"></p>
-      <button class="primary">登录</button>
+      <button type="submit" class="primary">登录</button>
+      <button type="button" class="text" data-join>我有邀请码</button>
+      <details data-demos><summary>只想体验？查看公开演示账号</summary>
+        <small>演示账号请勿存放私人资料。<br>curator / gallery-a　·　visitor / gallery-b<br>馆员 operator / gallery-ops</small>
+      </details>
     </form>
   </dialog>
   <dialog id="upload" aria-labelledby="upload-title">
@@ -199,6 +208,10 @@
         <small>关馆只隐藏这间展馆，已公开的展览仍可单独访问。要停止展出，请在「主题展览」撤展。</small>
         <button class="primary" id="save-museum">保存展馆</button>
       </form>
+      <div id="private-links" hidden>
+        <small>只有你能看到这些入口。开放展馆不会公开你的收藏和私人草稿。</small>
+        <button data-go="public">逛公共馆藏</button><button data-go="mine" class="primary">我的收藏</button><button data-go="exhibitions">展览与草稿</button>
+      </div>
       <h2>正在展出</h2><div class="museum-shows"></div>
     </section>
   </template>

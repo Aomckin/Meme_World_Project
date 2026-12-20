@@ -1,16 +1,20 @@
 #requires -Version 7.0
-param([switch]$NoBrowser, [switch]$Check, [switch]$Study, [switch]$Choose)
+param([switch]$NoBrowser, [switch]$Check, [switch]$Study, [switch]$Choose, [ValidateRange(0,20)][int]$Invites=0)
 $ErrorActionPreference = 'Stop'
 if ($Choose) {
     Write-Host '迷因世界 · 选择启动方式'
     Write-Host '  1  普通展馆（收藏、布展和参观）'
     Write-Host '  2  私人试展（本机 200 张原图）'
+    Write-Host '  3  普通展馆 + 两张一次性邀请（只在本机窗口显示）'
     do {
-        $selection = Read-Host '输入 1 或 2 后按回车，直接回车退出'
+        $selection = Read-Host '输入 1、2 或 3 后按回车，直接回车退出'
         if ([string]::IsNullOrWhiteSpace($selection)) { return }
-    } until ($selection.Trim() -in '1','2')
+    } until ($selection.Trim() -in '1','2','3')
     $Study = $selection.Trim() -eq '2'
+    if ($selection.Trim() -eq '3') { $Invites = 2 }
 }
+if ($Invites -and ($Study -or $Check)) { throw '邀请只能由普通开馆窗口签发。' }
+$env:WORLD_INVITE_DIGESTS = $null
 Push-Location $PSScriptRoot
 $owned = $false
 $proc = $null
@@ -39,9 +43,13 @@ try {
         $open = "$url/walk.html?study#ticket=$ticket"
         $env:WORLD_STUDY_TICKET = $ticket
     }
+    if ($Invites) {
+        $tickets = & .\invitations.ps1 -Count $Invites
+        $env:WORLD_INVITE_DIGESTS = $tickets.Digests
+    }
     try {
         $proc = Start-Process -FilePath $java -ArgumentList '-jar','target/world-java.jar','--server.address=127.0.0.1' -NoNewWindow -PassThru
-    } finally { $env:WORLD_STUDY_TICKET = $null }
+    } finally { $env:WORLD_STUDY_TICKET = $null; $env:WORLD_INVITE_DIGESTS = $null }
     $deadline = [DateTime]::UtcNow.AddSeconds(45)
     $ready = $false
     do {
@@ -56,6 +64,11 @@ try {
     if (!$ready) { throw 'Java did not become ready.' }
     Write-Host "Java 演示馆已启动：$url  |  仅限本机，按 Ctrl+C 停止。"
     Write-Host '测试账号：curator / gallery-a    visitor / gallery-b    operator / gallery-ops'
+    if ($Invites) {
+        Write-Host '一次性邀请码 · 开馆后 30 分钟内有效，停服即失效。请逐人私下交付，不要分享窗口截图。'
+        foreach ($code in $tickets.Codes) { Write-Host "  $code" }
+        Write-Host '受邀者：登录 → 我有邀请码。已注册的账号下次直接登录即可。'
+    }
     if (!$Check) {
         if (!$NoBrowser) { Start-Process $open }
         while (!$proc.WaitForExit(500)) { }

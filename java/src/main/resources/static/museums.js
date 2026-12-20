@@ -1,5 +1,11 @@
 'use strict';
 
+async function myMuseum() {
+  selectRoom('museums');
+  await visitMuseum(user.username);
+}
+$('#identity').onclick = e => run(e.currentTarget, myMuseum);
+
 function museumList(entries) {
   $('#count').textContent = `开放展馆　·　${entries.length} 间`;
   if (user && !user.admin) {
@@ -70,6 +76,10 @@ async function visitMuseum(owner) {
     grid.append(card);
   }
   if (user?.username === home.owner) {
+    $('#private-links').hidden = false;
+    for (const link of document.querySelectorAll('#private-links button')) {
+      link.onclick = () => run(link, () => show(link.dataset.go));
+    }
     const settings = $('#museum-form');
     const edit = $('#edit-museum');
     edit.hidden = false;

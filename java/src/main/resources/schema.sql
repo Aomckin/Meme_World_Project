@@ -1,3 +1,12 @@
+-- A successful INSERT claims both the handle and a one-use invitation, or neither.
+-- Existing public demo identities remain separate; there is no client-selectable role.
+CREATE TABLE IF NOT EXISTS world_member (
+  username VARCHAR(32) PRIMARY KEY,
+  password_hash CHAR(60) CHARACTER SET ascii NOT NULL,
+  invite_digest CHAR(64) CHARACTER SET ascii NOT NULL UNIQUE,
+  joined_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
 CREATE TABLE IF NOT EXISTS asset (
   sha256 CHAR(64) CHARACTER SET ascii PRIMARY KEY,
   object_key CHAR(36) CHARACTER SET ascii NOT NULL UNIQUE,

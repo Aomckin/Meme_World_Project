@@ -46,6 +46,13 @@ nav button { color: #dedccc; border-bottom: 3px solid transparent; border-radius
 nav [aria-current] { color: white; border-color: #e3b879; }
 .account { margin-left: auto; font-size: .93rem; }
 #session { min-height: 36px; border-color: #879082; }
+#identity { max-width: min(16ch,26vw); overflow: hidden; text-overflow: ellipsis; color: #f6d698; }
+#login-form { grid-template-columns: minmax(0,1fr); gap: 13px; }
+#login-form [data-join] { color: var(--gold); min-height: 30px; }
+#login-form [data-registration] { display: grid; grid-template-columns: minmax(0,1fr); gap: 12px; }
+#login-form [data-registration] small { display: block; border-left: 3px solid #b7975d; padding: 8px 12px; background: #eee9d9; }
+#login-form details { color: var(--muted); font-size: .9rem; }
+#login-form summary { cursor: pointer; }
 .intro { display: grid; grid-template-columns: 1.15fr 1fr; gap: 25px; align-items: center; padding: 46px 0 38px; }
 .intro p, small, .credit, footer, #refresh { color: var(--muted); }
 #contribute { margin-top: 22px; }

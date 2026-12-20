@@ -13,6 +13,12 @@ Windows x64，需 PowerShell 7、JDK 21、MySQL 8.0 程序目录。默认读取 
 
 本机实例由 [mysql-lab.ps1](mysql-lab.ps1) 以 `--no-defaults` 和独立数据目录初始化，MySQL 仅绑定 `127.0.0.1:13317`，不接 3306，不注册系统服务。把整个 `.runtime/` 视为私有：`java-mysql` 含实例数据和随机本地连接配置；`java-media` 保存演示原图及缩略图，均不提交。不要把目录当成可公开备份。库与文件需配对保留。不要从外部注入其他 Spring 数据源配置。
 
+## 本机邀请与独立账号
+
+从仓库根运行 `pwsh -NoProfile -File java/run.ps1 -Invites 2`，或双击 [mvnw.cmd](mvnw.cmd) 选 `3`。普通启动默认签发 0 张，`-Invites` 最多 20 张，不与 `-Study` 或 `-Check` 组合。只在开馆窗口显示，关闭或重启服务后原码失效；勿记录终端输出。[签发脚本](invitations.ps1)用系统随机数为每张邀请生成 16 字节，Java 进程仅接收 SHA-256 摘要，本次服务启动起有效 30 分钟。网页和公开的演示馆员均不能签发。
+
+[会员服务](src/main/java/world/Members.java)通过 Spring Security 读取演示身份或 `world_member`。用户名用 3–24 位 ASCII 字母、数字、`_`、`-`，字母开头，统一小写。保留演示用户名，受邀者只能成为普通会员。密码至少 12 个字符，UTF-8 最多 72 字节；只存 BCrypt 摘要。用户名主键和邀请码摘要唯一约束在同一条 INSERT 生效，重名不耗码，并发领同一张只成功一次。身份持久，登录会话不持久：登录或注册成功会换会话，闲置 30 分钟或退出后要重新登录。不同浏览器配置隔离账号，普通标签页共享会话。
+
 ## 办一场展
 
 1. 用普通账号收藏或贡献 1–30 件在架作品。选「主题展览 → 新建展览」，写展名和序言，点选作品。上移、下移决定顺序，首件可见作品作封面。可选胡桃木、象牙白、墨黑框，铭牌须另写，不读取私人备注作为默认内容。
@@ -47,7 +53,7 @@ pwsh -NoProfile -File java/verify.ps1 -LiveZhaoXi '..\..\朝汐ZhaoXi'
 pwsh -NoProfile -File java/verify.ps1 -Browser -Study
 ```
 
-[verify.ps1](verify.ps1) 不应并行执行。**馆藏与展览集成测试在每个用例前后清空 `world_java_test` 的十五张实验表**，先断言库名、端口和测试身份；不清空 `world_java_demo`。Edge 模式占用 `18012`，仅向测试库贡献合成图，媒体写到独立的 `.runtime/browser-*`。[常规浏览器回归](labs/browser/src/test/java/world/BrowserAcceptanceTest.java)把自制图片的截图放在 `java/labs/browser/target/`；[私展回归](labs/browser/src/test/java/world/PrivateWalkTest.java)仅用已有快照，不截图。回归使用临时真实 Redis 进程，测后关闭。Playwright、SQLite JDBC、测试 Redis 不打入应用包。
+[verify.ps1](verify.ps1) 不应并行执行。**馆藏与展览集成测试在每个用例前后清空 `world_java_test` 的十六张实验表**，先断言库名、端口和测试身份；不清空 `world_java_demo`。Edge 模式占用 `18012`，仅向测试库贡献合成图，媒体写到独立的 `.runtime/browser-*`。[常规浏览器回归](labs/browser/src/test/java/world/BrowserAcceptanceTest.java)把自制图片的截图放在 `java/labs/browser/target/`；[私展回归](labs/browser/src/test/java/world/PrivateWalkTest.java)仅用已有快照，不截图。回归使用临时真实 Redis 进程，测后关闭。Playwright、SQLite JDBC、测试 Redis 不打入应用包。
 
 `-Browser` 为生成 240 件自制作品，仅在此次 `18012` 测试进程将每账号上传额度设为 300 次/分钟。普通服务和独立策展回归仍默认 30 次/分钟。测试图和私人试展无关。
 
@@ -71,7 +77,7 @@ pwsh -NoProfile -File java/verify.ps1 -Browser -Study
 - [表结构](src/main/resources/schema.sql) · [贡献协议](src/main/java/world/Intake.java) · [查询与权限](src/main/java/world/Catalog.java)。请求唯一键 `(username,request_id)`，相同请求同参数返回原回执，不重新创建已移除的收藏；同键异参 409。文件与作品分别有 SHA-256 唯一约束，本版每个原件一件公共作品；个人收藏主键 `(username,artifact_id)`。像素相似不参与匹配。并发有暂存副本，不是秒传。
 - [媒体任务](src/main/java/world/MediaJobs.java)：MySQL 与 MyBatis-Plus、JdbcTemplate 共用事务，READ COMMITTED。单个调度器约每秒一轮，最多取 16 项；`FOR UPDATE SKIP LOCKED` 短事务认领，60 秒租约、尝试号和带条件的结果更新阻止旧任务覆盖。缩略图等比缩至最长 640 像素。I/O 错误在 2 秒、10 秒后重试；累计三次进 `MANUAL`。回收时检查有效引用，不会因下架而清理原件。未做定期全盘对账，极端情况下仍需人工核对孤立文件。
 - [缓存](src/main/java/world/Thumbnails.java)：默认关闭。给[启动脚本](run.ps1)所在进程设置 `WORLD_REDIS_PORT` 指向**专用、本机** Redis 后开启。每次先查 MySQL 当前可见性。同一 JVM、同一产物的重叠读取共用一个 `FutureTask`，失败移除；按不可变产物键缓存 ≤256 KiB 的缩略图，TTL 随机 105–135 秒。不存笔记、原件或权限；Redis 中断回源文件。没有证明比操作系统文件缓存更快。
-- [贡献限流](src/main/java/world/UploadQuota.java)：默认每测试账号 30 次/60 秒，从首次放行起算，按进程计数，重启重置。`WORLD_UPLOAD_LIMIT` 可改额度。设置 `WORLD_UPLOAD_SHARED=true` 才使用 Redis/Lua 共享配额，须同时配置上述端口，各实例保持同一窗口和额度；共享模式断连返回 503，不向每台实例重新发额度。Redis 重启丢键或淘汰会重置窗口，不是计费用账本。
+- [贡献限流](src/main/java/world/UploadQuota.java)：默认每账号 30 次/60 秒，从首次放行起算，按进程计数，重启重置。`WORLD_UPLOAD_LIMIT` 可改额度。设置 `WORLD_UPLOAD_SHARED=true` 才使用 Redis/Lua 共享配额，须同时配置上述端口，各实例保持同一窗口和额度；共享模式断连返回 503，不向每台实例重新发额度。Redis 重启丢键或淘汰会重置窗口，不是计费用账本。
 - [接口边界](src/main/java/world/GalleryApi.java)：登录、解析 multipart、明确选择公开后，先计次再读图、做业务校验与入库。已进入该步骤的坏图和请求重放也计次。超额返回 429 和整数秒 `Retry-After`，不延长窗口。不保护到达 Tomcat 之前的流量，也不能替代请求大小限制。详见[实验与命令](labs/README.md)。
 
 ## 最小 API
@@ -80,6 +86,7 @@ pwsh -NoProfile -File java/verify.ps1 -Browser -Study
 
 | 路径 | 说明 |
 | --- | --- |
+| `POST /api/register` | 仅未登录时，JSON `username,password,invitation`。成功直接登录，返回 `username,admin`。无效、过期、已用码或不合规输入 422，重名 409。若响应丢失，先用该账号登录核对。 |
 | `POST /api/login`、`GET /api/me`、`POST /api/logout` | JSON `username,password`；登录后保留 Cookie。 |
 | `POST /api/contributions` | multipart：`requestId` 为 UUID、`title` 1–120 字、`image` 最多 8 MiB/1200 万像素、`destination=public`。成功返回 `artifactId,matched`；429 看 `Retry-After`，共享额度不可用返回 503。 |
 | `GET /api/holdings`、`GET /api/collection` | 公共目录、本人收藏；均隐藏下架作品。个人列表按 `collectedAt`（UTC，旧记录为 null）最新在前。 |
@@ -101,4 +108,4 @@ pwsh -NoProfile -File java/verify.ps1 -Browser -Study
 | `GET /api/admin/holdings`、`POST /api/admin/holdings/{id}/{suspend,restore}` | 仅演示馆员。 |
 | `GET /api/admin/jobs`、`POST /api/admin/jobs/{id}/retry` | 任务状态与人工重放，不接受任意存储路径。 |
 
-局限：演示账号固定，非生产注册与密码管理；没有公网部署、网关流量治理或真实运营负载。默认应用不依赖 MinIO、RocketMQ 或 Redisson。目前已接入馆藏、收藏、策展与漫游，不等于原型全量移植。未把历史图片、试展样本或个人资料导入应用数据库。
+局限：受邀账号仅适合本机试用，演示账号仍固定且口令公开；没有密码找回、改名、注销、公网部署、网关流量治理或真实运营负载。默认应用不依赖 MinIO、RocketMQ 或 Redisson。目前已接入馆藏、收藏、策展与漫游，不等于原型全量移植。未把历史图片、试展样本或个人资料导入应用数据库。

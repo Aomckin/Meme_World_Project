@@ -340,6 +340,99 @@ class BrowserAcceptanceTest {
         System.out.println("PASS synthetic study closeup: no login, collection action or account requests");
     }
 
+    private void register(Page p,String form,String name,String code,String password) {
+        p.click(form+" [data-join]");
+        if (form.equals("#login")) picture(p,"invitation");
+        p.fill(form+" [name=username]",name);
+        p.fill(form+" [name=password]",password);
+        p.fill(form+" [name=invitation]",code);
+        p.fill(form+" [name=confirmation]","not-the-same");
+        p.click(form+" [type=submit]");
+        p.waitForSelector(form+" [role=alert]:has-text('不一致')");
+        p.fill(form+" [name=confirmation]",password);
+        var result=p.waitForResponse(ORIGIN+"/api/register",()->p.click(form+" [type=submit]"));
+        assertEquals(200,result.status());
+        assertFalse(p.url().contains(code));
+    }
+
+    private String residentDraft(Page p,String mark) {
+        p.click("[data-room=mine]");ready(p,1);
+        note(p,mark+"手记");
+        p.click("#select-page");
+        organize(p,"#batch-tag",mark+"标签");
+        organize(p,"#batch-folder",mark+"画册");
+        p.click("#to-studio");
+        p.fill("#exhibition-form [name=title]",mark+"草稿");
+        p.click("#save-exhibition");p.waitForSelector("#publish-exhibition:visible");
+        return p.getAttribute("#exhibition-view","data-id");
+    }
+
+    private void openHome(Page p,Page other,String name,String museum) {
+        p.click("#identity");p.waitForSelector("#edit-museum:visible");
+        assertEquals(404,other.request().get(ORIGIN+"/api/museums/"+name).status());
+        p.click("#edit-museum");
+        p.fill("#museum-form [name=name]",museum);
+        p.check("#museum-form [name=published]");
+        p.click("#save-museum");p.waitForSelector("#museum-title:text-is('"+museum+"')");
+    }
+
+    private void returnAndVisit(Page p,String me,String password,String ownMark,String otherMark,String host,String otherHome) {
+        p.click("#session");ready(p,2);
+        assertEquals(401,p.request().get(ORIGIN+"/api/me").status());
+        p.click("#session");
+        assertTrue(p.isHidden("#login [name=invitation]"));
+        assertTrue(p.inputValue("#login [name=invitation]").isEmpty());
+        p.fill("#login [name=username]",me);
+        p.fill("#login [name=password]",password);
+        p.click("#login .primary");p.waitForSelector("#identity:text-is('"+me+"')");ready(p,2);
+        p.click("#identity");p.click("#private-links [data-go=mine]");ready(p,1);
+        assertEquals(ownMark+"手记",p.inputValue("[name=note]"));
+        assertTrue(p.textContent("#folder-list").contains(ownMark+"画册"));
+        assertTrue(p.textContent("#tag-list").contains(ownMark+"标签"));
+        assertFalse(p.request().get(ORIGIN+"/api/collection/organization").text().contains(otherMark));
+        String shows=list(p,"exhibitions").toString();
+        assertTrue(shows.contains(ownMark+"草稿"));
+        assertFalse(shows.contains(otherMark+"草稿"));
+        p.click("[data-room=museums]");
+        p.click("#works [data-id='"+host+"'] .visit-exhibition");
+        p.waitForSelector("#museum-title:text-is('"+otherHome+"')");
+        assertFalse(p.isVisible("#edit-museum"));
+        assertFalse(p.isVisible("#private-links"));
+        assertFalse(p.innerText("#exhibition-page").contains(otherMark));
+    }
+
+    private void invitedResidents(Browser browser,long moon) {
+        var codes=System.getenv("WORLD_LAB_INVITES").split(",");
+        String passA=UUID.randomUUID().toString(), passB=UUID.randomUUID().toString();
+        var a=open(browser,375);var b=open(browser,375);
+        a.navigate(ORIGIN);a.click("#session");
+        register(a,"#login","Lake_01",codes[0],passA);
+        a.waitForSelector("#museum-label:has-text('仅自己可见')");
+        assertEquals("lake_01",a.textContent("#identity"));
+        picture(a,"new-home");
+        a.click("#private-links [data-go=public]");ready(a,2);
+        a.click("#works [data-id='"+moon+"'] .collect");ready(a,1);
+        String preview=residentDraft(a,"湖畔");
+        a.click("#publish-exhibition");a.waitForSelector("#withdraw-exhibition:visible");
+        b.navigate(ORIGIN+"/walk.html?exhibition="+preview+"#style=rouge");
+        b.locator("[data-art='0']").evaluate("el=>el.click()");
+        b.click("#walk-collect");
+        register(b,"#walk-login","pine-02",codes[1],passB);
+        b.waitForSelector("#walk-collect:text-is('已收藏')");
+        assertEquals(Long.toString(moon),b.getAttribute("#walk-collect","data-artifact-id"));
+        b.navigate(ORIGIN);ready(b,2);
+        a.click("#withdraw-exhibition");a.waitForSelector("#publish-exhibition:visible");
+        String second=residentDraft(b,"松风");
+        assertEquals(404,a.request().get(ORIGIN+"/api/exhibitions/"+second).status());
+        assertEquals(404,b.request().get(ORIGIN+"/api/exhibitions/"+preview).status());
+        openHome(a,b,"lake_01","雨后图书馆");
+        openHome(b,a,"pine-02","山间小屋");
+        returnAndVisit(a,"lake_01",passA,"湖畔","松风","pine-02","山间小屋");
+        returnAndVisit(b,"pine-02",passB,"松风","湖畔","lake_01","雨后图书馆");
+        a.close();b.close();
+        System.out.println("PASS invited residents: signup at home and in walk, shared work, private edits, logout and return, mutual visits");
+    }
+
     private void manyWorks(Page p) throws Exception {
         for (int i=1;i<=238;i++) {
             var data=FormData.create().set("title","晚霞习作 "+i).set("destination","public")
@@ -432,6 +525,7 @@ class BrowserAcceptanceTest {
             b.click("#session");ready(b,2);
             assertEquals(401,b.request().get(ORIGIN+"/api/me").status());
             studyHasNoCollectionControls(browser,art);
+            invitedResidents(browser,moon);
             manyWorks(a);
             assertTrue(errors.isEmpty(),errors.toString());
             System.out.println("PASS Edge "+browser.version()+": collections, suspensions, 5 room styles, museums, withdrawals, narrow screens");

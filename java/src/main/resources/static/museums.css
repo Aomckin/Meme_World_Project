@@ -7,3 +7,6 @@
 #museum-form textarea { min-height: 100px; }
 #museum-form .consent { flex-wrap: wrap; }
 #museum-form small { display: block; }
+#private-links { margin: 20px auto 30px; max-width: 640px; display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 12px; padding: 16px; border: 1px solid var(--line); background: var(--paper); }
+#private-links small { flex-basis: 100%; text-align: center; }
+#private-links button { font-size: .93rem; padding-inline: 12px; }

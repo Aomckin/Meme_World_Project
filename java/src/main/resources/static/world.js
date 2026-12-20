@@ -86,7 +86,11 @@ function setUser(current) {
   $('#open-curation').hidden = true;
   user = current;
   $('#study-link').hidden = true;
-  $('#identity').textContent = user?.username || '';
+  const identity = $('#identity');
+  identity.textContent = user?.username || '';
+  identity.hidden = !user;
+  identity.disabled = !!user?.admin;
+  identity.title = user && !user.admin ? `进入 ${user.username} 的展馆` : '';
   $('#session').textContent = user ? '退出' : '登录';
   $('#session').disabled = false;
   $('[data-room=mine]').hidden = !user || user.admin;
@@ -323,17 +327,23 @@ for (const dialog of [login, upload]) {
     }
   };
 }
+const account = accountForm($('#login-form'),() => !!pendingWork);
 $('#login-form').onsubmit = event => {
   event.preventDefault();
-  const credentials = Object.fromEntries(new FormData(event.currentTarget));
   run(event.submitter, async () => {
-    const current = await api('/api/login', 'POST', credentials);
+    const {path,body} = account();
+    const current = await api(path, 'POST', body);
     const exhibit = $('#exhibition-view')?.dataset.id;
     const target = pendingWork;
     const scroll = window.scrollY;
     curationSession?.postMessage('changed');
     login.close();
     setUser(current);
+    if (path === '/api/register' && !target) {
+      await myMuseum();
+      message('欢迎入住！先给展馆起个名字，或去公共馆藏挑一幅喜欢的作品。展馆默认不开放。');
+      return;
+    }
     if (!exhibit) return show(user.admin ? 'admin' : 'public');
     // Re-read the current wall after login; do not turn a withdrawn placement into a catalogue save.
     await visit(exhibit);

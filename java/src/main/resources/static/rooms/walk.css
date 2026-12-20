@@ -78,6 +78,9 @@ a { color:inherit; }
 #walk-login p { margin:0; color:#d7cdbd; overflow-wrap:anywhere; }
 #walk-login input { display:block; width:100%; margin-top:4px; background:#171814; padding:10px; border:1px solid #fff3d660; border-radius:5px; cursor:text; }
 #walk-login [role=alert] { color:#ffbb9e; }
+#walk-login [data-registration] { display:grid; gap:10px; grid-template-columns:minmax(0,1fr); }
+#walk-login [data-join] { padding:6px; color:#f0d39e; }
+#walk-login small { line-height:1.6; }
 #walk-login [type=submit] { background:#f0d39e; color:#22211d; border-radius:6px; padding:10px; }
 @media (max-width:460px) {
   #closeup:has(#walk-collect) { gap:5px; }

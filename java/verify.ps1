@@ -18,6 +18,8 @@ try {
         throw 'Close the previous test application before reusing the disposable test schema.'
     }
     $env:WORLD_STUDY_TICKET = $null
+    $env:WORLD_INVITE_DIGESTS = $null
+    $env:WORLD_LAB_INVITES = $null
     if ($Study -and !(Test-Path -LiteralPath '../.runtime/java-study/manifest.json' -PathType Leaf)) { throw 'No study snapshot.' }
     $status = & pwsh -NoProfile -File .\mysql-lab.ps1 status
     if ($status -notlike '*ready on*') {
@@ -39,7 +41,13 @@ try {
         $arguments = @('-jar','target/world-verify.jar','--server.address=127.0.0.1',"--server.port=$port", "--world.media=$media",
             '--world.redis.port=0', '--world.upload.shared=false', "--world.upload.limit=$uploadLimit", '--world.upload.window-ms=60000',
             '--spring.datasource.url=jdbc:mysql://127.0.0.1:13317/world_java_test?connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true')
-        $proc = Start-Process -FilePath (Get-Command java.exe).Source -ArgumentList $arguments -PassThru -NoNewWindow
+        if ($Browser) {
+            $tickets = & .\invitations.ps1 -Count 2
+            $env:WORLD_INVITE_DIGESTS = $tickets.Digests
+        }
+        try {
+            $proc = Start-Process -FilePath (Get-Command java.exe).Source -ArgumentList $arguments -PassThru -NoNewWindow
+        } finally { $env:WORLD_INVITE_DIGESTS = $null }
         $ready = $false
         $deadline = [datetime]::UtcNow.AddSeconds(40)
         do {
@@ -57,9 +65,10 @@ try {
         $previousLab = $env:WORLD_LAB_ZHAOXI
         try {
             $env:WORLD_LAB_ZHAOXI = $LiveZhaoXi
+            if ($Browser) { $env:WORLD_LAB_INVITES = $tickets.Codes -join ',' }
             & .\mvnw.cmd -ntp -B -f labs/browser/pom.xml "-Dtest=$tests" test
             if ($LASTEXITCODE) { throw 'Edge regression failed.' }
-        } finally { $env:WORLD_LAB_ZHAOXI = $previousLab }
+        } finally { $env:WORLD_LAB_ZHAOXI = $previousLab; $env:WORLD_LAB_INVITES = $null }
     }
 } finally {
     if ($Study) { $env:WORLD_STUDY_TICKET = $null }

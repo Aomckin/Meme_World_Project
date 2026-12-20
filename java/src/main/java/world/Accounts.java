@@ -14,25 +14,16 @@ import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.core.context.SecurityContextHolder;
-import org.springframework.security.core.userdetails.User;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
-import org.springframework.security.provisioning.InMemoryUserDetailsManager;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
 import org.springframework.web.bind.annotation.*;
 
 @Configuration
 class Accounts {
-    // Deliberately public local fixtures. No registration or connection to product identities.
     @Bean
-    InMemoryUserDetailsManager users() {
-        var encoder = new BCryptPasswordEncoder();
-        var user = User.builder().passwordEncoder(p -> "{bcrypt}" + encoder.encode(p));
-        return new InMemoryUserDetailsManager(
-            user.username("curator").password("gallery-a").roles("MEMBER").build(),
-            user.username("visitor").password("gallery-b").roles("MEMBER").build(),
-            user.username("operator").password("gallery-ops").roles("ADMIN").build());
-    }
+    PasswordEncoder passwords() { return new BCryptPasswordEncoder(); }
 
     @Bean
     AuthenticationManager authenticationManager(AuthenticationConfiguration config) throws Exception {
@@ -56,6 +47,7 @@ class Accounts {
             .authorizeHttpRequests(auth -> auth
                 .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
                 .requestMatchers(HttpMethod.POST, "/api/login").permitAll()
+                .requestMatchers(HttpMethod.POST, "/api/register").anonymous()
                 .requestMatchers(HttpMethod.GET, "/api/holdings", "/media/**", "/api/exhibitions", "/api/exhibitions/*",
                         "/api/museums", "/api/museums/*").permitAll()
                 .requestMatchers("/api/curation/**", "/api/collection", "/api/collection/**").hasRole("MEMBER")
@@ -81,11 +73,15 @@ class SessionApi {
     private final AuthenticationManager auth;
     private final HttpSessionSecurityContextRepository sessions;
 
-    SessionApi(AuthenticationManager auth, HttpSessionSecurityContextRepository sessions) {
+    private final Members members;
+
+    SessionApi(AuthenticationManager auth, HttpSessionSecurityContextRepository sessions, Members members) {
         this.auth = auth;
         this.sessions = sessions;
+        this.members = members;
     }
 
+    record Registration(String username, String password, String invitation) {}
     record Login(String username, String password) {}
     record Account(String username, boolean admin) {}
 
@@ -94,8 +90,15 @@ class SessionApi {
         return new Account(user.getName(), user.getAuthorities().stream().anyMatch(a -> a.getAuthority().equals("ROLE_ADMIN")));
     }
 
+    @PostMapping("/api/register")
+    Account register(@RequestBody Registration input, HttpServletRequest request, HttpServletResponse response) {
+        String name = members.join(input.username(), input.password(), input.invitation(), java.time.Instant.now());
+        return login(new Login(name,input.password()), request,response);
+    }
+
     @PostMapping("/api/login")
     Account login(@RequestBody Login login, HttpServletRequest request, HttpServletResponse response) {
+        if (login.username()==null || !Members.fitsPassword(login.password())) throw new Problem(401, "账号或密码不正确。");
         Authentication user;
         try {
             user = auth.authenticate(UsernamePasswordAuthenticationToken.unauthenticated(login.username(), login.password()));
