@@ -90,7 +90,9 @@ $null = Request POST collection/folders @{ids=$ids[0..1];name='小窗'}
 $wall = @{title='日落之前';intro='两扇窗';items=@(@{artifactId=$ids[1];caption='先看橙色';frame='ivory'},@{artifactId=$ids[0];caption='回到深蓝';frame='black'})}
 $showId = (Request POST exhibitions $wall).id
 Request POST "exhibitions/$showId/publish" @{expectedVersion=1}
-Request PUT museums/me @{name='窗前美术馆';intro='回到原地';published=$true;theme='dusk'}
+Request PUT museums/me @{name='窗前美术馆';intro='回到原地';published=$true;theme='dusk';emblem='sprout';motto='山高月小';coverId=$ids[0];featuredId=$showId}
+Request PUT "collection/$($ids[0])/reflection" @{reflection='只在此处的感想'}
+$accession = (Request GET "holdings/$($ids[0])/history").createdAt
 $letter = Request POST feedback @{category='DISPUTE';reportId=$report.id;detail='请核对这条回执'}
 Request POST "admin/feedback/$($letter.id)/reply" @{reply='已复核，保留原处理'} $operator
 $null = Request POST feedback @{category='IDEA';detail='仅另一人可读的建议'} $other
@@ -170,6 +172,15 @@ Write-Host 'PASS refused damaged archive before provisioning and refused reuse o
     Request GET "exhibitions/$draftId" $null $null $headers 404
     $guestView = Request GET museums/dawn_test $null $null
     if ($guestView.shows.Count -ne 1 -or $guestView.shows[0].id -ne $showId) { throw 'Unexpected guest directory.' }
+    $record = Request GET "holdings/$shared/history" $null $null
+    $lobby = Request GET lobby $null $null
+    $saved = (Request GET collection) | Where-Object id -eq $shared
+    if (!$accession -or $record.createdAt -ne $accession -or $record.shows.Count -ne 1 -or $record.shows[0].id -ne $showId -or
+        $lobby.shows.Count -ne 1 -or $lobby.recent.Count -ne 2 -or $saved.reflection -ne '只在此处的感想' -or
+        $guestView.emblem -ne 'sprout' -or $guestView.motto -ne '山高月小' -or $guestView.coverId -ne $shared -or $guestView.featuredId -ne $showId) {
+        throw 'Accession, public lobby, private reflection or museum identity differs.'
+    }
+    Write-Host 'PASS restored public lobby, accession, private reflection, emblem, custom cover and featured show'
     foreach ($variant in 'original','thumbnail','download') {
         $hidden = Invoke-WebRequest "$origin/media/$($ids[2])/$variant" -NoProxy -SkipHttpErrorCheck
         if ($hidden.StatusCode -ne 404) { throw 'Suspended work became accessible.' }

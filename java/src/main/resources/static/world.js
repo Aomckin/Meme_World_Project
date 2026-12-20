@@ -2,8 +2,9 @@
 
 const $ = selector => document.querySelector(selector);
 const rooms = {
+  lobby: ['MEME WORLD　／　世界大厅', '迷因世界', '把今天的笑点，留给明天的考古学家。', '/api/lobby'],
   public: ['01　／　PUBLIC ARCHIVE', '公共馆藏', '每件原作只入藏一次，每个人都能留下自己的注解。', '/api/holdings'],
-  mine: ['02　／　MY COLLECTION', '我的收藏', '勾选喜欢的作品，整理到收藏夹，或按选择顺序布置一场展。', '/api/collection'],
+  mine: ['02　／　MY COLLECTION', '我的收藏', '悬停复制，点图放大，勾选后按顺序布展。也可以拖入图片，再选仅存本机或公开贡献。', '/api/collection'],
   local: ['LOCAL　／　PRIVATE ALBUM', '本机私藏', '图片和整理信息只留在这个浏览器。要办展，请先另行确认公开贡献。'],
   exhibitions: ['03　／　EXHIBITIONS', '主题展览', '挑几件收藏，写一段序言，让别人也能逛逛你的展墙。', '/api/exhibitions'],
   museums: ['04　／　MUSEUMS', '个人展馆', '从一位馆长的展馆出发，逛逛他们公开的展览。', '/api/museums'],
@@ -55,7 +56,7 @@ async function api(path, method = 'GET', data, signal) {
   const result = text ? JSON.parse(text) : null;
   if (!response.ok) {
     if (response.status === 401 && user) {
-      $('dialog[open]')?.close();
+      for (const opened of document.querySelectorAll('dialog[open]')) opened.close();
       setUser(null);
       selectRoom('public');
     }
@@ -72,7 +73,7 @@ async function run(button, action) {
   busy = true;
   button.disabled = true;
   message('');
-  const dialog = $('dialog[open]');
+  const dialog = button.closest('dialog[open]');
   if (dialog) dialog.querySelector('[role=alert]').textContent = '';
   try {
     await action();
@@ -87,6 +88,8 @@ async function run(button, action) {
 }
 
 function setUser(current) {
+  resetDesk();
+  clearReceipt();
   closeCuration();
   $('#open-curation').hidden = true;
   user = current;
@@ -110,7 +113,13 @@ function setUser(current) {
 function selectRoom(next) {
   clearTimeout(thumbnailTimer);
   if (room === 'local') leaveLocal();
+  if (room === 'mine') leaveDesk();
+  clearReceipt();
   room = next;
+  $('main').classList.toggle('world-lobby', room === 'lobby');
+  $('#lobby-actions').hidden = room !== 'lobby';
+  $('#start-collecting').textContent = user && !user.admin ? '继续我的收藏　→' : '逛公共馆藏　→';
+  $('#surprise').disabled = true;
   $('main').classList.toggle('local-shelf', room === 'local');
   $('#local-add').hidden = room !== 'local';
   document.querySelector('main').classList.toggle('my-desk', room === 'mine');
@@ -127,7 +136,7 @@ function selectRoom(next) {
   $('#write-feedback').hidden = room !== 'feedback';
   $('#tasks').replaceChildren();
   const [code, name, summary] = rooms[room];
-  document.title = `${name} · 迷因世界`;
+  document.title = room === 'lobby' ? '世界大厅 · 迷因世界' : `${name} · 迷因世界`;
   $('#eyebrow').textContent = code;
   $('#title').textContent = name;
   $('#summary').textContent = summary;
@@ -180,7 +189,7 @@ function editor(item, onRemove) {
     });
   };
   remove.onclick = () => {
-    if (!confirm(`移除《${item.title}》、我的标签、备注和策展资料？它也会从我的收藏夹和展览中移出。公共作品和其他人的收藏不受影响。`)) return;
+    if (!confirm(`移除《${item.title}》、我的标签、备注、感想和策展资料？它也会从我的收藏夹和展览中移出。公共作品和其他人的收藏不受影响。`)) return;
     run(remove, async () => {
       await api(path, 'DELETE');
       onRemove(item.id);
@@ -215,6 +224,11 @@ function artwork(item, collected) {
   card.querySelector('.frame').href = card.querySelector('.original').href = `/media/${item.id}/original`;
   card.querySelector('.download').href = `/media/${item.id}/download`;
   thumbnail(card, item);
+  const archive = document.createElement('button');
+  archive.className = 'text history-button';
+  archive.textContent = '藏品档案';
+  archive.onclick = () => openHistory(archive,item);
+  card.querySelector('.collect').before(archive);
   if (room === 'public' && user && !user.admin) {
     addReportButton(card,item.id,item.title);
     const button = card.querySelector('.collect');
@@ -225,7 +239,9 @@ function artwork(item, collected) {
     }
     button.onclick = () => run(button, async () => {
       await api(`/api/collection/${item.id}`, 'POST');
+      resetDesk(true);
       await show('mine');
+      celebrate('已入藏',item.title);
       message(`作品 #${item.id} 已加入我的收藏。`);
     });
   }
@@ -248,7 +264,8 @@ function updateCount() {
 }
 
 // Only replace pending images, never an in-progress note, when the worker finishes.
-function watchThumbnails(pending, attempts = 8) {
+// 240 works can require 15 or more worker ticks. Give a busy queue time without polling indefinitely.
+function watchThumbnails(pending, attempts = 20) {
   if (!pending.size || !attempts) return;
   const endpoint = rooms[room][3];
   thumbnailTimer = setTimeout(async () => {
@@ -294,6 +311,7 @@ async function show(next) {
   try {
     if (room === 'local') return await openLocal();
     const items = await api(rooms[room][3]);
+    if (room === 'lobby') return displayLobby(items);
     if (room === 'exhibitions') return exhibitionList(items);
     if (room === 'museums') return museumList(items);
     if (room === 'reports' || room === 'review') return await showReports(items);
@@ -366,19 +384,23 @@ invites.onclose = () => {
 };
 window.addEventListener('pagehide',forgetInvite);
 
-for (const button of document.querySelectorAll('nav button')) {
-  button.onclick = () => run(button, () => show(button.dataset.room));
+for (const button of document.querySelectorAll('nav button,#brand-home')) {
+  button.onclick = () => {
+    if (!busy && confirmLeaveStudio()) run(button, () => show(button.dataset.room || 'lobby'));
+  };
 }
 $('#refresh').onclick = event => run(event.currentTarget, () => show(room));
 $('#session').onclick = event => {
   if (busy) return;
   if (!user) return login.showModal();
+  if (!confirmLeaveStudio()) return;
   run(event.currentTarget, async () => {
     await api('/api/logout', 'POST');
+    galleryMode(false);
     curationSession?.postMessage('changed');
     if (location.protocol === 'https:') return location.reload();
     setUser(null);
-    await show('public');
+    await show('lobby');
   });
 };
 for (const dialog of [login, upload]) {
@@ -414,7 +436,7 @@ $('#login-form').onsubmit = event => {
       message('欢迎入住！先给展馆起个名字，或去公共馆藏挑一幅喜欢的作品。展馆默认不开放。');
       return;
     }
-    if (!exhibit) return show(user.admin ? 'admin' : 'public');
+    if (!exhibit) return show(user.admin ? 'admin' : room === 'lobby' ? 'lobby' : 'public');
     // Re-read the current wall after login; do not turn a withdrawn placement into a catalogue save.
     await visit(exhibit);
     window.scrollTo(0, scroll);
@@ -506,7 +528,11 @@ form.onsubmit = event => {
     body.set('requestId', requestId);
     const {artifactId, matched} = await api('/api/contributions', 'POST', body);
     upload.close();
-    if (!source) await show('mine');
+    if (!source) {
+      resetDesk(true);
+      await show('mine');
+    }
+    celebrate('已入藏', matched ? `公共馆藏 #${artifactId}` : title);
     message(`${matched ? '已匹配馆藏' : '公开入藏成功'} #${artifactId}，已加入我的收藏。${source ? '本机副本与整理信息仍保留在这里。' : ''}`);
   });
 };
@@ -536,5 +562,5 @@ document.addEventListener('DOMContentLoaded', () => run($('#refresh'), async () 
   } else if (museum && /^[a-z0-9_-]+$/.test(museum)) {
     selectRoom('museums');
     await visitMuseum(museum);
-  } else await show('public');
+  } else await show('lobby');
 }));

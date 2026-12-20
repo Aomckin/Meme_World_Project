@@ -25,7 +25,8 @@ function Check-Identities($address) {
     }
     $staff = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
     if (!(Post $address login $fixture $staff).admin) { throw 'Missing registrar.' }
-    $member = Post $address login $visitor ([Microsoft.PowerShell.Commands.WebRequestSession]::new())
+    $resident = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
+    $member = Post $address login $visitor $resident
     if ($member.admin -or $member.username -ne 'river') { throw 'Missing resident.' }
     $pending = Invoke-WebRequest "$address/api/admin/invitations" -WebSession $staff -NoProxy
     if ($pending.Content -ne '[]') { throw 'Pending invitations should not survive a restart or restore.' }
@@ -33,6 +34,11 @@ function Check-Identities($address) {
     $museumView = Invoke-RestMethod "$address/api/museums/river" -WebSession $staff -NoProxy
     if ($letters.Count -ne 1 -or $letters[0].reply -ne '原作仍暂停展示' -or $museumView.theme -ne 'dusk' -or $museumView.shows.Count -ne 1) {
         throw 'Pilot feedback, theme or published exhibition missing.'
+    }
+    $saved = Invoke-RestMethod "$address/api/collection" -WebSession $resident -NoProxy
+    if ($saved.Count -ne 1 -or $saved[0].reflection -ne '只给自己的动画感想' -or $museumView.motto -ne '灯火里的树影' -or
+        $museumView.emblem -ne 'orbit' -or $museumView.featuredId -ne $museumView.shows[0].id) {
+        throw 'Pilot museum identity, featured show or private reflection missing.'
     }
     $actions = Invoke-RestMethod "$address/api/admin/actions" -WebSession $staff -NoProxy
     if ($actions.Count -ne 1 -or $actions[0].reviewer -ne 'keeper' -or $actions[0].outcome -ne 'SUSPENDED') {

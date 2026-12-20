@@ -101,6 +101,7 @@ class CurationBrowserTest {
             var ids=new ArrayList<Long>();
             for(int i=0;i<TITLES.length;i++) ids.add(contribute(p,i));
             p.click("[data-room=mine]");
+            p.click("[data-desk-view=arrange]");
             for(int i=0;i<ids.size();i++) {
                 var card=p.locator("#works article[data-id='"+ids.get(i)+"']"); card.locator(".curation-info summary").click();
                 card.locator("[name=description]").fill(DESCRIPTIONS[i]);card.locator("[name=scene]").fill(SCENES[i]);

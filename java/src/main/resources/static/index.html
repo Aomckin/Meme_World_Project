@@ -3,13 +3,17 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>公共馆藏 · 迷因世界</title>
+  <title>迷因世界</title>
+  <link rel="icon" type="image/svg+xml" href="/seal.svg">
   <link rel="stylesheet" href="/world.css">
   <script defer src="/account-form.js"></script>
   <script defer src="/world.js"></script>
   <script defer src="/reports.js"></script>
   <script defer src="/feedback.js"></script>
   <script defer src="/exhibitions.js"></script>
+  <script defer src="/poster.js"></script>
+  <script defer src="/lobby.js"></script>
+  <link rel="stylesheet" href="/lobby.css">
   <link rel="stylesheet" href="/exhibitions.css">
   <script defer src="/museums.js"></script>
   <link rel="stylesheet" href="/museums.css">
@@ -24,9 +28,10 @@
 <body>
   <header>
     <div class="wrap top">
-      <div class="brand"><span class="mark" aria-hidden="true"></span>迷因世界 <small>JAVA</small></div>
+      <button class="brand text" id="brand-home" title="返回世界大厅"><img width="38" height="38" src="/seal.svg" alt="">迷因世界</button>
       <nav aria-label="展馆导航">
-        <button data-room="public" aria-current="page">公共馆藏</button>
+        <button data-room="lobby" aria-current="page">世界大厅</button>
+        <button data-room="public">公共馆藏</button>
         <button data-room="mine" hidden>我的收藏</button>
         <button data-room="local" hidden>本机私藏</button>
         <button data-room="exhibitions">主题展览</button>
@@ -40,10 +45,14 @@
     <p id="recovery-notice" hidden></p>
     <section class="intro" aria-labelledby="title">
       <div>
-        <div class="eyebrow" id="eyebrow">01　／　PUBLIC ARCHIVE</div>
-        <h1 id="title">公共馆藏</h1>
-        <p id="summary">每件原作只入藏一次，每个人都能留下自己的注解。</p>
-        <button class="primary" id="contribute" disabled>＋　贡献作品</button>
+        <div class="eyebrow" id="eyebrow">MEME WORLD　／　世界大厅</div>
+        <h1 id="title">迷因世界</h1>
+        <p id="summary">把今天的笑点，留给明天的考古学家。</p>
+        <div id="lobby-actions" hidden>
+          <button class="primary" id="start-collecting">逛公共馆藏　→</button>
+          <button id="surprise" disabled>随便逛逛</button>
+        </div>
+        <button class="primary" id="contribute" hidden disabled>＋　贡献作品</button>
         <button class="primary" id="local-add" hidden disabled>＋　仅存本机</button>
         <button class="primary" id="new-exhibition" hidden>新建展览</button>
         <button id="open-curation" aria-haspopup="dialog" aria-controls="curation-dialog" hidden>朝汐策展</button>
@@ -105,7 +114,43 @@
       <div id="tasks"></div>
     </details>
   </main>
-  <footer><div class="wrap"><span>MEME WORLD　 /　 JAVA</span><div><b id="gallery-mode"></b>只有明确贡献的作品才会进入公共馆藏。</div></div></footer>
+  <footer><div class="wrap"><span>MEME WORLD　 /　 迷因世界</span><button class="text" id="about-world">关于本馆</button><div><b id="gallery-mode"></b>只有明确贡献的作品才会进入公共馆藏。</div></div></footer>
+  <dialog id="about" aria-labelledby="about-title">
+    <form method="dialog">
+      <div class="row"><h2 id="about-title">关于迷因世界</h2><button class="close" aria-label="关闭">×</button></div>
+      <p>一座由收藏者共同布展的迷因博物馆。你可以收藏同一件作品，写自己的感想，给它做一块完全不同的铭牌。</p>
+      <p>本机私藏只保存在当前浏览器。账号收藏由本馆保存。公开贡献和公开展览都需要你另外确认。</p>
+      <small>MEME WORLD　／　v0.1 开发版 · Java 21</small>
+    </form>
+  </dialog>
+  <div id="seal-receipt" role="status" hidden><span></span><strong></strong></div>
+  <dialog id="drop-choice" aria-labelledby="drop-heading">
+    <div class="row"><h2 id="drop-heading">这张图要放在哪里？</h2><button class="close" aria-label="取消">×</button></div>
+    <p>尚未上传或保存。请选择后继续填写。</p>
+    <button id="drop-local">仅存本机<small>只进这个浏览器，不上传。仅 PNG / JPEG。</small></button>
+    <button id="drop-public">贡献公共馆藏<small>另填公开标题并确认授权后，才会上传原图。</small></button>
+  </dialog>
+  <dialog id="provenance" aria-labelledby="history-title">
+    <div class="row"><span class="eyebrow" id="accession"></span><button class="close" aria-label="关闭藏品档案">×</button></div>
+    <div class="history-layout">
+      <figure><img alt=""></figure>
+      <div>
+        <h2 id="history-title"></h2><p id="history-credit"></p><p id="history-date"></p>
+        <div id="history-links"><a target="_blank" rel="noopener">看原图 ↗</a><a download>下载原件</a></div>
+        <h3>正在展出</h3><div id="history-shows"></div>
+        <form id="reflection" autocomplete="off" hidden>
+          <label>私人感想<textarea name="reflection" rows="4" maxlength="500" placeholder="它让你想起了什么？"></textarea></label>
+          <small>仅你可见，不进入展墙或策展委托。取消收藏时一并移除。</small>
+          <button class="primary">保存感想</button>
+        </form>
+        <button id="history-collect" class="primary" hidden>加入收藏</button>
+        <p role="alert"></p>
+      </div>
+    </div>
+  </dialog>
+  <template id="lobby-shelf">
+    <section class="lobby-shelf"><div class="row"><h2></h2><button class="text"></button></div><div class="lobby-grid"></div></section>
+  </template>
 
   <dialog id="invites" aria-labelledby="invites-heading">
     <div class="row"><h2 id="invites-heading">会员邀请</h2><button class="close" aria-label="关闭">×</button></div>
@@ -269,13 +314,13 @@
       <div class="row"><h2>收藏夹</h2><button class="text" id="folder-create">＋ 新建</button></div>
       <div id="folder-list"></div>
       <button id="folder-rename" class="text" hidden>重命名当前收藏夹</button>
-      <small>收藏夹、标签和备注仅自己可见，不随展览公开。</small>
+      <small>收藏夹、标签、备注和感想仅自己可见，不随展览公开。</small>
     </div>
   </template>
   <template id="filter-template">
     <div>
       <div class="search-line">
-        <input id="collection-search" type="search" placeholder="搜索标题、私人标签或备注" aria-label="搜索标题、私人标签或备注" autocomplete="off">
+        <input id="collection-search" type="search" placeholder="搜索标题、私人标签、备注或感想" aria-label="搜索标题、私人标签、备注或感想" autocomplete="off">
         <select id="collection-order" aria-label="按收藏时间排序"><option value="latest">最近收藏</option><option value="earliest">最早收藏</option></select>
       </div>
       <div id="tag-list" aria-label="按私人标签筛选"></div>

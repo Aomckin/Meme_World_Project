@@ -105,6 +105,7 @@ class Intake {
             artifact.contributor = user;
             artifact.active = true;
             catalog.insert(artifact);
+            db.update("INSERT INTO artifact_accession(artifact_id) VALUES(?)",artifact.id);
             jobs.enqueue("THUMB", key);
         } else {
             jobs.enqueue("DELETE", key);

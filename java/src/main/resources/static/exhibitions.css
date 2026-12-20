@@ -11,12 +11,40 @@
 .exhibition-heading h1, #exhibition-form h1 { font-size: clamp(1.9rem,4vw,3rem); }
 .introduction, .plaque { max-width: 42em; white-space: pre-wrap; margin: 16px auto 0; }
 #exhibition-link { display: inline-block; margin-top: 14px; color: var(--gold); font-size: .9rem; text-decoration: underline; }
-.owner-actions { display: flex; gap: 12px; justify-content: center; margin-top: 18px; }
+.owner-actions { display: flex; flex-wrap: wrap; gap: 12px; justify-content: center; margin-top: 18px; }
+#exhibition-view .exhibition-heading {
+  margin-top: 22px; padding-inline: clamp(14px,5vw,76px); border-block: 1px solid #b79b64;
+  background: linear-gradient(110deg,#ede4cc77,transparent 44%,#e9dfc266),var(--paper);
+  box-shadow: inset 0 0 0 6px var(--paper),inset 0 0 0 7px var(--line);
+}
+#exhibition-view .eyebrow::before, #exhibition-view .eyebrow::after {
+  content: ''; display: inline-block; width: 2em; border-top: 1px solid #bc9b62; vertical-align: middle; margin-inline: 1em;
+}
+#exhibition-title { text-wrap: balance; margin-block: 16px 8px; }
+#exhibition-view .introduction { font: 1.12rem/1.9 var(--serif); }
+.wall-entry, #wall-finale .links { display: flex; justify-content: center; align-items: center; flex-wrap: wrap; gap: 10px; margin-top: 24px; }
+.wall-entry #enter-walk { margin: 0; background: none; color: var(--green); border: 1px solid var(--green); }
+.wall-entry #enter-walk:hover, #save-poster:hover:not(:disabled) { background: #efe4cb; }
+#save-poster { color: var(--gold); border-color: #ad905d; }
+#exhibition-view #share-exhibition { margin-left: 14px; font-size: .9rem; }
+#exhibition-view[data-visitor=true] #visitor-preview { margin-top: 12px; }
+.wall-guide { position: sticky; top: 0; z-index: 2; display: flex; gap: 14px; align-items: center; padding: 2px 20px; background: var(--green); color: var(--paper); font-size: .86rem; }
+#wall-progress { appearance: none; flex: 1; min-width: 0; height: 4px; border: 0; accent-color: #e8c789; }
+#wall-progress::-webkit-progress-bar { background: #587065; }
+#wall-progress::-webkit-progress-value { background: #e8c789; }
+#wall-percent { min-width: 4ch; text-align: right; font-variant-numeric: tabular-nums; }
+#wall, .exhibit { scroll-margin-top: 48px; }
+#wall-finale { text-align: center; padding: 38px 0 10px; }
+#wall-finale h2 { font-size: 1.7rem; margin: 10px 0; letter-spacing: .1em; }
+#other-exhibitions { max-width: 40em; border-top: 1px solid var(--line); padding-top: 24px; margin: 32px auto 0; }
+#other-exhibitions h3 { font-size: 1.1rem; }
+#other-exhibitions a { display: block; padding: 8px; color: var(--gold); }
 #wall { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(345px,100%),1fr)); gap: 32px 24px; padding: 36px 28px; background: linear-gradient(#d5ceb9 0,#f3ead6 22%,#ded4c1 100%); box-shadow: inset 0 6px 25px #59402222; border-bottom: 9px solid #7e6544; }
-.exhibit { background: transparent; border: none; --wood: #65472e; }
+.exhibit { background: transparent; border: none; }
 .exhibit:only-child { max-width: 680px; width: 100%; justify-self: center; }
-.exhibit[data-frame=ivory] { --wood: #fff9e8; }
-.exhibit[data-frame=black] { --wood: #222923; }
+#exhibition-page [data-frame=walnut] { --wood: #65472e; }
+#exhibition-page [data-frame=ivory] { --wood: #fff9e8; }
+#exhibition-page [data-frame=black] { --wood: #222923; }
 .exhibit .frame { background: radial-gradient(ellipse at 50% 5%,#fffef37d,transparent 68%); padding: 9%; }
 .exhibit .frame img { box-shadow: 0 0 0 6px #f7efd8, 0 0 0 7px #ab9463, 0 0 0 16px var(--wood), 0 0 0 17px #79604599, 3px 13px 18px 12px #4636214a; }
 .exhibit .caption { margin: 12px 6% 0; padding: 18px 22px 12px; background: var(--paper); box-shadow: 1px 3px 6px #412b161b; border-top: 2px solid #ae8f55; }
@@ -29,15 +57,34 @@
 #picker button { padding: 8px; white-space: normal; background: var(--paper); font-size: .92rem; }
 #picker img { height: 100px; width: 100%; object-fit: contain; display: block; margin-bottom: 6px; }
 .placement { display: grid; grid-template-columns: 29% minmax(0,1fr); gap: 20px; padding: 20px; margin-bottom: 12px; }
-.placed-art img { width: 100%; max-height: 220px; object-fit: contain; }
+.placed-art { padding: 18px 12px; background: linear-gradient(#ded6c4,#eee8da); text-align: center; align-self: start; }
+.placed-art img { display: block; margin: auto; max-width: 100%; max-height: 198px; box-shadow: 0 0 0 3px #f7efd8,0 0 0 4px #ab9463,0 0 0 9px var(--wood),1px 6px 9px 8px #46362140; }
+.placed-art .plaque { margin-top: 24px; padding: 7px; background: var(--paper); border-top: 2px solid #ae8f55; font-size: .83rem; max-height: 8.5em; overflow: auto; text-align: left; }
+.drag-handle { float: right; color: var(--gold); cursor: grab; user-select: none; padding: 3px 8px; border: 1px dashed var(--line); font-size: .85rem; }
+.drag-handle:hover { background-color: #ede5cf; }
+.placement.dragging { opacity: .5; }
+.placement.drop-target { outline: 2px solid var(--gold); background: #f5ebd6; }
 .placement-fields h3 { font-size: 1.15rem; }
 .placement-fields label { display: block; margin: 10px 0; font-size: .92rem; }
 .placement-fields select { margin-left: 12px; background: #fffef9; padding: 6px; color: inherit; border: 1px solid var(--line); }
 .placement-actions,.studio-actions { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .unpick { margin-left: auto; }
 .studio-actions { justify-content: flex-end; padding: 18px 0; border-top: 1px solid var(--line); }
+#studio-status { margin-right: auto; }
+#studio-status[data-dirty=true] { color: var(--gold); font-weight: bold; }
+#studio-status[data-dirty=true]::before { content: '●　'; }
 #replacement-note { max-width: 42em; color: var(--red); font-size: .9rem; }
+@media(min-width: 801px) and (min-height: 620px) {
+  .studio section:first-child { position: sticky; top: 12px; align-self: start; }
+  .studio-actions { position: sticky; bottom: 0; background: #f1ede2; padding: 12px; border-top: 2px solid #b99a61; }
+  #picker { max-height: calc(100vh - 255px); }
+  .placement { scroll-margin-bottom: 120px; }
+}
 @media(max-width: 800px) {
+  .drag-handle { display: none; }
+  .placed-art { padding: 15px 10px; }
+  .placed-art .plaque { margin-inline: -7px; padding: 4px; }
+  .wall-guide { gap: 8px; padding-inline: 10px; }
   .studio,.exhibition-fields { grid-template-columns: minmax(0,1fr); gap: 16px; }
   #picker { max-height: 270px; }
   #wall { padding: 20px 10px; }

@@ -34,6 +34,10 @@ class BrowserAcceptanceTest {
     private void ready(Page p, int count) {
         p.waitForFunction("n=>!busy && document.querySelectorAll('#works article').length===n",count);
     }
+    private void lobby(Page p) {
+        p.waitForFunction("!busy && room==='lobby' && document.querySelectorAll('[data-shelf=public] img').length===2");
+        assertTrue(p.locator("#works article").count()==0);
+    }
     private Page login(Browser browser, String name, String password) {
         var p = open(browser,1440);
         p.navigate(ORIGIN);
@@ -43,6 +47,11 @@ class BrowserAcceptanceTest {
         p.click("#login-form .primary");
         p.waitForSelector("#identity:text-is('"+name+"')");
         ready(p,0);
+        if (!name.equals("operator")) {
+            assertTrue(p.isVisible(".inaugural"));
+            assertTrue(p.isDisabled("#surprise"));
+            p.click("[data-room=public]");ready(p,0);
+        }
         assertEquals(404,p.request().get(ORIGIN+"/study/1/original").status());
         return p;
     }
@@ -78,6 +87,7 @@ class BrowserAcceptanceTest {
         return JsonParser.parseString(r.text()).getAsJsonObject();
     }
     private void note(Page p,String text) {
+        p.click("[data-desk-view=arrange]");
         assertEquals("",p.inputValue("[name=note]"));
         p.fill("[name=note]",text);
         p.click(".note [type=submit]");
@@ -138,7 +148,7 @@ class BrowserAcceptanceTest {
         p.waitForSelector("#wall .exhibit");
         assertEquals(2,p.locator("#wall .exhibit").count());
     }
-    private void exhibit(Browser browser, Page a, Page b, Page admin, long moon,long forest) {
+    private void exhibit(Browser browser, Page a, Page b, Page admin, long moon,long forest) throws Exception {
         assertTrue(b.request().delete(ORIGIN+"/api/collection/"+forest,write()).ok());
         a.click("[data-room=exhibitions]");
         a.click("#new-exhibition");
@@ -147,16 +157,33 @@ class BrowserAcceptanceTest {
         for(long id:List.of(forest,moon)) a.click("#picker [data-id='"+id+"']");
         var first=a.locator("#lineup [data-id='"+moon+"']");
         var second=a.locator("#lineup [data-id='"+forest+"']");
+        first.locator(".drag-handle").dragTo(second);
+        assertEquals(Long.toString(moon),a.getAttribute("#lineup article","data-id"));
+        first.locator(".move-down").click();
         first.locator(".move-up").click();
         first.locator("[name=frame]").selectOption("black");
         first.locator("[name=caption]").fill("月台上，第一位旅客在等谁？");
         second.locator("[name=frame]").selectOption("ivory");
+        assertEquals("true",a.getAttribute("#studio-status","data-dirty"));
+        assertEquals("black",first.getAttribute("data-frame"));
+        assertEquals("月台上，第一位旅客在等谁？",first.locator(".plaque").textContent());
+        a.evaluate("window.confirmBeforeLeave=window.confirm;window.confirm=()=>false");
+        a.click("[data-room=lobby]");
+        assertEquals(2,a.locator("#lineup article").count());
+        a.evaluate("window.confirm=window.confirmBeforeLeave;void 0");
         a.click("#save-exhibition");
         a.waitForSelector("#publish-exhibition:visible");
         String id=a.getAttribute("#exhibition-view","data-id");
         String url=ORIGIN+"/api/exhibitions/"+id;
         assertEquals(404,b.request().get(url).status());
         assertTrue(list(b,"exhibitions").isEmpty());
+        a.click("#visitor-preview");
+        a.waitForSelector("#exhibition-view[data-visitor=true]");
+        assertFalse(a.isVisible("#publish-exhibition"));
+        assertFalse(a.isVisible("#save-poster"));
+        assertEquals(404,b.request().get(url).status());
+        a.click("#visitor-preview");
+        a.waitForSelector("#publish-exhibition:visible");
         var guest=open(browser,390);
         guest.navigate(ORIGIN+"/walk.html?exhibition="+id);
         guest.waitForSelector(".walk-empty h1:has-text('暂未开放')");
@@ -170,13 +197,44 @@ class BrowserAcceptanceTest {
         a.click("#publish-exhibition");
         a.waitForSelector("#withdraw-exhibition:visible");
         assertFalse(b.request().get(url).text().contains("私人A"));
+        var poster = a.waitForDownload(() -> a.click("#save-poster"));
+        assertEquals("Meme-World-Exhibition-"+id+".png",poster.suggestedFilename());
+        poster.saveAs(Path.of("target","desktop-poster.png"));
+        var souvenir = javax.imageio.ImageIO.read(poster.path().toFile());
+        assertEquals(1440,souvenir.getWidth());
+        assertTrue(souvenir.getHeight()>=1920);
         a.click("[data-room=museums]");
         a.click("#my-museum");
         a.click("#edit-museum");
         a.fill("#museum-form [name=name]","下一站美术馆");
+        a.fill("#museum-form [name=motto]","末班车抵达之前，先看一眼月亮。");
+        a.check("#museum-form [name=emblem][value=sprout]");
+        a.check("#museum-form [name=coverId][value='"+forest+"']");
+        a.check("#museum-form [name=featuredId][value='"+id+"']");
         a.check("#museum-form [name=published]");
         a.click("#save-museum");
         a.waitForSelector("#museum-title:text-is('下一站美术馆')");
+        a.waitForSelector("#recent-collection img");
+        assertTrue(a.getAttribute("#museum-cover img","src").contains("/"+forest+"/"));
+        assertEquals("sprout",a.getAttribute("#museum-emblem","data-emblem"));
+        assertTrue(a.isVisible(".museum-shows .featured-show"));
+        a.click("#preview-museum");a.waitForSelector("#exit-museum-preview");
+        assertEquals(0,a.locator("#private-links,#recent-collection,#museum-form").count());
+        picture(a,"desktop-museum");
+        a.click("#exit-museum-preview");a.waitForSelector("#edit-museum");
+        a.click("#brand-home");lobby(a);
+        assertTrue(a.textContent("[data-shelf=exhibitions]").contains("等到月亮上山"));
+        picture(a,"desktop-lobby");
+        assertTrue(a.locator(".lobby-grid a[href='/?museum=curator']").allTextContents().toString().contains("下一站美术馆"),
+            () -> a.textContent("#workspace")+" data: "+a.request().get(ORIGIN+"/api/lobby").text()+" errors: "+errors);
+        a.click("[data-shelf=public] .lobby-grid button");
+        a.waitForSelector("#history-shows a");
+        assertTrue(a.getAttribute("#history-shows a","href").contains("?exhibition="+id+"#work-"));
+        assertFalse(a.isVisible("#reflection"));
+        a.click("#provenance .close");
+        a.click("#surprise");
+        a.waitForFunction("!busy && !!document.querySelector('#museum-title,#exhibition-view')");
+        System.out.println("PASS desktop: drag order, unsaved guard, visitor checks, PNG poster, custom museum, public lobby, history and random visit");
         guest.navigate(ORIGIN+"/?museum=curator");
         guest.click(".museum-shows a:has-text('入馆漫游')");
         guest.waitForSelector("canvas[data-loaded='2']");
@@ -193,6 +251,9 @@ class BrowserAcceptanceTest {
         picture(b,"exhibition");
         b.click("#work-"+forest+" .collect");
         b.waitForSelector("#work-"+forest+" .collect:text-is('已收藏')");
+        b.click("#to-finale");
+        b.waitForSelector("#wall-collected:has-text('本场已收藏 2 件')");
+        b.waitForFunction("document.querySelector('#wall-progress').value===100");
         guestCollect(browser,b,id,forest);
         String resource=ORIGIN+"/api/admin/holdings/"+moon;
         report(b,"#work-"+moon,"演练：请复核这幅画");
@@ -396,14 +457,14 @@ class BrowserAcceptanceTest {
     }
 
     private void returnAndVisit(Page p,String me,String password,String ownMark,String otherMark,String host,String otherHome) {
-        p.click("#session");ready(p,2);
+        p.click("#session");lobby(p);
         assertEquals(401,p.request().get(ORIGIN+"/api/me").status());
         p.click("#session");
         assertTrue(p.isHidden("#login [name=invitation]"));
         assertTrue(p.inputValue("#login [name=invitation]").isEmpty());
         p.fill("#login [name=username]",me);
         p.fill("#login [name=password]",password);
-        p.click("#login .primary");p.waitForSelector("#identity:text-is('"+me+"')");ready(p,2);
+        p.click("#login .primary");p.waitForSelector("#identity:text-is('"+me+"')");lobby(p);
         p.click("#identity");p.click("#private-links [data-go=mine]");ready(p,1);
         assertEquals(ownMark+"手记",p.inputValue("[name=note]"));
         assertTrue(p.textContent("#folder-list").contains(ownMark+"画册"));
@@ -445,7 +506,7 @@ class BrowserAcceptanceTest {
         register(b,"#walk-login","pine-02",codes[1],passB);
         b.waitForSelector("#walk-collect:text-is('已收藏')");
         assertEquals(Long.toString(moon),b.getAttribute("#walk-collect","data-artifact-id"));
-        b.navigate(ORIGIN);ready(b,2);
+        b.navigate(ORIGIN);lobby(b);
         a.click("#withdraw-exhibition");a.waitForSelector("#publish-exhibition:visible");
         String second=residentDraft(b,"松风");
         assertEquals(404,a.request().get(ORIGIN+"/api/exhibitions/"+second).status());
@@ -463,7 +524,7 @@ class BrowserAcceptanceTest {
         p.fill("#login [name=username]",name);
         p.fill("#login [name=password]",password);
         p.click("#login .primary");
-        p.waitForSelector("#identity:text-is('"+name+"')");ready(p,2);
+        p.waitForSelector("#identity:text-is('"+name+"')");lobby(p);
         p.click("[data-room=local]");ready(p,count);
         p.waitForSelector("#local-owner:has-text('"+name+"')");
     }
@@ -514,7 +575,7 @@ class BrowserAcceptanceTest {
             fresh.setDefaultTimeout(18000);
             var p=fresh.newPage();
             p.onPageError(errors::add);
-            p.navigate(ORIGIN);ready(p,2);
+            p.navigate(ORIGIN);lobby(p);
             loginToShelf(p,"visitor","gallery-b",0);
             var requests=new ArrayList<String>();
             fresh.onRequest(r->{if(r.url().startsWith("http")) requests.add(r.url());});
@@ -608,7 +669,7 @@ class BrowserAcceptanceTest {
             p.offRequest(listen);
         }
         assertEquals(2,list(p,"holdings").size());
-        p.reload();ready(p,2);
+        p.reload();lobby(p);
         p.click("[data-room=local]");p.waitForSelector("#local-search");ready(p,2);
         assertTrue(p.textContent("#works").contains("下一趟"));
         var other=p.context().newPage();
@@ -620,14 +681,14 @@ class BrowserAcceptanceTest {
         p.click("#local-editor .primary");p.waitForSelector("#works h3:text-is('第二次修改的落日')");
         other.click("#local-editor .primary");
         other.waitForSelector("#local-editor [role=alert]:has-text('另一页')");
-        p.click("#session");ready(p,2);
+        p.click("#session");lobby(p);
         other.waitForSelector("#session:text-is('登录')");
         assertFalse(other.textContent("body").contains("下一趟"));other.close();
         loginToShelf(p,"curator","gallery-a",0);
         assertFalse(p.textContent("body").contains("下一趟"));
         importAlbum(p,backup,"备份账号与当前账号不同",0);
         restoreAlbum(p.context().browser(),backup,original);
-        p.click("#session");ready(p,2);
+        p.click("#session");lobby(p);
         loginToShelf(p,"visitor","gallery-b",2);
         p.fill("#local-search","海边");ready(p,1);
         p.click(".local-share button");
@@ -662,6 +723,70 @@ class BrowserAcceptanceTest {
         System.out.println("PASS local album: offline zero HTTP, byte-exact export, separate identities, tab logout, explicit public copy, independent removal");
     }
 
+    private void desktopCollection(Page p, Page other, byte[] art) {
+        p.click("[data-room=mine]");ready(p,2);
+        p.click("[data-desk-view=wall]");
+        p.locator("#works .frame").first().click();
+        p.waitForSelector("#desk-viewer[open] .desk-copy:enabled");
+        String first = p.getAttribute("#desk-viewer","data-id");
+        p.keyboard().press("ArrowRight");
+        assertNotEquals(first,p.getAttribute("#desk-viewer","data-id"));
+        p.keyboard().press("ArrowLeft");
+        assertEquals(first,p.getAttribute("#desk-viewer","data-id"));
+        // Decode the real ClipboardItem in the browser without changing the host clipboard.
+        p.evaluate("""
+            () => { navigator.clipboard.write = async ([item]) => {
+                const png = await item.getType('image/png');
+                const bitmap = await createImageBitmap(png);
+                window.copied = [bitmap.width, bitmap.height]; bitmap.close();
+            }; }
+            """);
+        p.click("#desk-viewer .desk-copy");
+        p.waitForFunction("!busy && window.copied?.[0]===document.querySelector('.desk-original').naturalWidth");
+        p.click("#desk-viewer .history-button");
+        p.fill("#reflection textarea","一封写给明天的信 <b>只在此地</b>");
+        p.click("#reflection button");p.waitForSelector("#reflection button:text-is('已保存')");
+        assertFalse(list(other,"collection").toString().contains("写给明天"));
+        assertFalse(other.request().get(ORIGIN+"/api/holdings/"+first+"/history").text().contains("写给明天"));
+        p.click("#provenance .close");
+        p.click("#desk-viewer .close");
+        p.evaluate("window.copied=null");
+        p.locator("#works article").first().hover();
+        p.locator("#works .quick-copy").first().click();
+        p.waitForFunction("!busy && window.copied?.[0]===560 && window.copied[1]===680");
+        p.fill("#collection-search","写给明天");ready(p,1);
+        p.click("[data-desk-view=gallery]");
+        p.click("[data-room=lobby]");lobby(p);
+        p.click("#start-collecting");ready(p,1);
+        assertEquals("写给明天",p.inputValue("#collection-search"));
+        assertEquals("gallery",p.getAttribute("#works","data-view"));
+        p.click("#reset-filters");ready(p,2);
+        p.click("[data-desk-view=wall]");
+        Object before = p.evaluate("uploads.length");
+        for (String target:List.of("public","local")) {
+            p.evaluate("""
+                data => {
+                  const transfer = new DataTransfer();
+                  const file = Uint8Array.from(atob(data),c=>c.charCodeAt(0));
+                  transfer.items.add(new File([file],'不自动公开的名字.png',{type:'image/png'}));
+                  document.body.dispatchEvent(new DragEvent('drop',{dataTransfer:transfer,bubbles:true,cancelable:true}));
+                }
+                """,Base64.getEncoder().encodeToString(art));
+            p.click("#drop-"+target);
+            if (target.equals("public")) {
+                p.waitForSelector("#preview:visible");
+                assertTrue(p.inputValue("#upload-form [name=title]").isEmpty());
+                assertFalse(p.isChecked("#upload-form [name=consent]"));
+                p.click("#upload-form .close");
+            } else {
+                p.waitForSelector("#local-preview:visible");
+                p.click("#local-editor .close");ready(p,0);
+            }
+        }
+        assertEquals(before,p.evaluate("uploads.length"));
+        System.out.println("PASS desktop collection: view, keyboard navigation, clipboard PNG, reflection, return, drop destinations without upload");
+    }
+
     private void manyWorks(Page p) throws Exception {
         for (int i=1;i<=238;i++) {
             var data=FormData.create().set("title","晚霞习作 "+i).set("destination","public")
@@ -672,6 +797,16 @@ class BrowserAcceptanceTest {
         }
         p.click("[data-room=mine]");ready(p,24);
         assertTrue(p.textContent("#count").contains("240"));
+        p.click("[data-desk-view=wall]");
+        // The last uploads are first in this view, but last in the 16-per-tick media queue.
+        p.waitForFunction("[...document.querySelectorAll('#works .frame img')].slice(0,12).every(i=>i.naturalWidth>0)",
+            null,new Page.WaitForFunctionOptions().setTimeout(34000));
+        assertEquals(true,p.evaluate("[...document.querySelectorAll('#works .frame img')].every(i=>getComputedStyle(i).objectFit==='contain') && document.documentElement.scrollWidth<=innerWidth"));
+        p.screenshot(new Page.ScreenshotOptions().setPath(Path.of("target","desktop-grid.png")));
+        p.evaluate("window.scrollTo(0,300);document.querySelector('#brand-home').click()");
+        p.waitForFunction("!busy && room==='lobby'");
+        p.click("#start-collecting");ready(p,24);
+        assertEquals(300,p.evaluate("window.scrollY"));
         p.click("#select-page");
         p.click("#pages button:last-child");
         assertTrue(p.textContent("#pages").contains("2 / 10"));
@@ -805,9 +940,10 @@ class BrowserAcceptanceTest {
             long forest=ConcurrentUploads.submit(cookie(a),cookie(b),Drawings.forest());
             for(Page p:List.of(a,b)) assertEquals(2,list(p,"collection").size());
             System.out.println("PASS HTTP: 20 concurrent requests, 1 created, 19 matched, 2 collectors");
+            desktopCollection(a,b,art);
             exhibit(browser,a,b,admin,moon,forest);
             collectionDesk(a,b,moon,forest);
-            b.click("#session");ready(b,2);
+            b.click("#session");lobby(b);
             assertEquals(401,b.request().get(ORIGIN+"/api/me").status());
             studyHasNoCollectionControls(browser,art);
             invitedResidents(browser,moon);
@@ -816,7 +952,7 @@ class BrowserAcceptanceTest {
                 shared.setDefaultTimeout(18000);
                 var shelf=shared.newPage();
                 shelf.onDialog(Dialog::accept);
-                shelf.navigate(ORIGIN);ready(shelf,2);
+                shelf.navigate(ORIGIN);lobby(shelf);
                 localAlbum(shelf,admin);
             }
             manyWorks(a);

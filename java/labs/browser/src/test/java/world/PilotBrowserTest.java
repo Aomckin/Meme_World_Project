@@ -111,6 +111,16 @@ class PilotBrowserTest {
             guest.click("#upload .primary");
             guest.waitForSelector("#works h3:text-is('两帧灯火')");
             guest.waitForFunction("!busy");
+            guest.waitForSelector(".desk-gif .frame img[src$='/thumbnail']:visible");
+            guest.hover(".desk-gif .frame");
+            guest.waitForSelector(".desk-gif .frame img[src$='/original']");
+            guest.hover("#brand-home");
+            guest.waitForSelector(".desk-gif .frame img[src$='/thumbnail']");
+            guest.click(".desk-gif .history-button");
+            guest.fill("#reflection textarea","只给自己的动画感想");
+            guest.click("#reflection button");
+            guest.waitForSelector("#reflection button:text-is('已保存')");
+            guest.click("#provenance .close");
             guest.click("#identity");
             guest.waitForSelector("#next-visit:text-is('开始布展')");
             guest.click("#next-visit");
@@ -125,6 +135,9 @@ class PilotBrowserTest {
             guest.click("#identity");
             guest.click("#next-visit:text-is('设置我的展馆')");
             guest.selectOption("#museum-form select","dusk");
+            guest.check("#museum-form [name=emblem][value=orbit]");
+            guest.fill("#museum-form [name=motto]","灯火里的树影");
+            guest.check("#museum-form [name=featuredId]:not([value=''])");
             guest.check("#museum-form [name=published]");
             guest.click("#save-museum");
             guest.waitForSelector("#share-museum");

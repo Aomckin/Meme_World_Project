@@ -53,7 +53,8 @@ class GalleryTest {
     static void resetTestSchema(JdbcTemplate db) {
         assertThat(db.queryForObject("SELECT CONCAT(DATABASE(),':',@@port,':',CURRENT_USER())", String.class))
             .isEqualTo("world_java_test:13317:world@127.0.0.1");
-        for (String table : List.of("pilot_feedback", "museum_style", "moderation_action", "artifact_report", "curation_request", "curation_hint", "exhibition_revision", "museum", "exhibit", "exhibition",
+        for (String table : List.of("museum_identity", "collection_reflection", "exhibition_opening", "artifact_accession",
+                "pilot_feedback", "museum_style", "moderation_action", "artifact_report", "curation_request", "curation_hint", "exhibition_revision", "museum", "exhibit", "exhibition",
                 "media_job", "upload_attempt", "folder_entry", "collection_folder", "collection_tag", "collection_time",
                 "collection_entry", "artifact", "asset", "world_member", "world_registrar")) {
             db.update("DELETE FROM world_java_test." + table);

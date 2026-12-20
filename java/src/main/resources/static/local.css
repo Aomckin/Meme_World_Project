@@ -40,7 +40,6 @@
 #local-origin { padding: 8px 12px; background: #e3e7d9; color: var(--ink); }
 @media (min-width:761px) and (max-width:1060px) {
   .top { gap: 12px; }
-  .brand small { display: none; }
   nav { gap: 13px; }
   #identity { max-width: 9ch; }
 }

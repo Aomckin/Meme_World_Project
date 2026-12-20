@@ -16,22 +16,27 @@ class Artifact {
 
 @Mapper
 interface Catalog extends BaseMapper<Artifact> {
-    record Card(long id, String title, String contributor, int width, int height, boolean thumbnailReady) {}
-    record Entry(long id, String title, String contributor, int width, int height, boolean thumbnailReady, String note,
-                 String description, String scene, String mood, String collectedAt) {}
+    record Card(long id, String title, String contributor, int width, int height, boolean thumbnailReady, String mime) {}
+    record Entry(long id, String title, String contributor, int width, int height, boolean thumbnailReady, String mime, String note,
+                 String description, String scene, String mood, String collectedAt, String reflection) {}
     record Media(String original, String mime, String thumbnail) {}
     record Listing(long id, String title, boolean active) {}
 
-    String COLUMNS = "a.id, a.title, a.contributor, s.width, s.height, j.output_key IS NOT NULL AS thumbnailReady";
+    String COLUMNS = "a.id, a.title, a.contributor, s.width, s.height, j.output_key IS NOT NULL AS thumbnailReady, s.mime";
     String FROM = " FROM artifact a JOIN asset s ON s.sha256=a.sha256 " +
         "LEFT JOIN media_job j ON j.source_key=s.object_key AND j.kind='THUMB' AND j.state='SUCCEEDED' ";
 
     @Select("SELECT " + COLUMNS + FROM + "WHERE a.active ORDER BY a.id DESC")
     List<Card> holdings();
 
+    @Select("SELECT " + COLUMNS + FROM + "WHERE a.active ORDER BY a.id DESC LIMIT 6")
+    List<Card> recent();
+
     @Select("SELECT " + COLUMNS + ", c.note, COALESCE(h.description,''), COALESCE(h.scene,''), COALESCE(h.mood,''), " +
-            "DATE_FORMAT(t.collected_at,'%Y-%m-%dT%H:%i:%s.%fZ')" + FROM +
-            "JOIN collection_entry c ON c.artifact_id=a.id LEFT JOIN curation_hint h " +
+            "DATE_FORMAT(t.collected_at,'%Y-%m-%dT%H:%i:%s.%fZ'), COALESCE(r.reflection,'')" + FROM +
+            "JOIN collection_entry c ON c.artifact_id=a.id " +
+            "LEFT JOIN collection_reflection r ON r.username=c.username AND r.artifact_id=c.artifact_id " +
+            "LEFT JOIN curation_hint h " +
             "ON h.username=c.username AND h.artifact_id=c.artifact_id LEFT JOIN collection_time t " +
             "ON t.username=c.username AND t.artifact_id=c.artifact_id WHERE a.active AND c.username=#{user} " +
             "ORDER BY t.collected_at DESC,a.id DESC")

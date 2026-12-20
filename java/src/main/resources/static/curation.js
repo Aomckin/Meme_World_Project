@@ -56,7 +56,8 @@ function curationSessionChanged() {
 }
 if (curationSession) curationSession.onmessage = () => {
   curationSessionChanged();
-  // Another tab changed the shared browser identity. Drop the prior member's desk and drafts.
+  // A session change is not a cancellable navigation: never keep a different account's draft on screen.
+  window.removeEventListener('beforeunload', warnAboutStudio);
   location.reload();
 };
 window.addEventListener('pageshow', event => { if (event.persisted) location.reload(); });

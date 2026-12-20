@@ -40,16 +40,27 @@ class Exhibitions {
 
     // Both directories use the same visible item count and first active cover, but not the same audience.
     static List<Summary> summaries(JdbcTemplate db, String username, boolean museum) {
-        String visibility = museum ? "e.published AND e.owner=?" : "e.published OR e.owner=?";
+        return listings(db, museum ? "WHERE e.published AND e.owner=? ORDER BY e.id DESC" :
+            "WHERE e.published OR e.owner=? ORDER BY e.id DESC", username);
+    }
+
+    static List<Summary> openings(JdbcTemplate db) {
+        return listings(db, """
+            LEFT JOIN exhibition_opening o ON e.id=o.exhibition_id
+            WHERE e.published HAVING visible_count>0 ORDER BY o.opened_at DESC,e.id DESC LIMIT 3
+            """);
+    }
+
+    private static List<Summary> listings(JdbcTemplate db, String clause, Object... args) {
         return db.query("""
             SELECT e.id,e.owner,e.title,e.intro,e.published,
               (SELECT COUNT(*) FROM exhibit x JOIN artifact a ON a.id=x.artifact_id
                 WHERE x.exhibition_id=e.id AND a.active) AS visible_count,
               (SELECT x.artifact_id FROM exhibit x JOIN artifact a ON a.id=x.artifact_id
                 WHERE x.exhibition_id=e.id AND a.active ORDER BY x.position_no LIMIT 1) AS cover_id
-            FROM exhibition e WHERE %s ORDER BY e.id DESC
-            """.formatted(visibility), (r,i) -> new Summary(r.getLong(1), r.getString(2), r.getString(3), r.getString(4),
-                r.getBoolean(5), r.getInt(6), r.getObject(7, Long.class)), username);
+            FROM exhibition e %s
+            """.formatted(clause), (r,i) -> new Summary(r.getLong(1), r.getString(2), r.getString(3), r.getString(4),
+                r.getBoolean(5), r.getInt(6), r.getObject(7, Long.class)), args);
     }
 
     @GetMapping
@@ -209,6 +220,10 @@ class Exhibitions {
             """, Boolean.class, id);
         if (status.isEmpty() || status.contains(false)) throw new Problem(409, "有展项已下架或展墙为空，请重新布展。");
         db.update("UPDATE exhibition SET published=TRUE WHERE id=?", id);
+        db.update("""
+            INSERT INTO exhibition_opening(exhibition_id) VALUES(?)
+            ON DUPLICATE KEY UPDATE opened_at=CURRENT_TIMESTAMP(6)
+            """, id);
         bump(db, id);
     }
 

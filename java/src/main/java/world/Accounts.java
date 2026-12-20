@@ -48,7 +48,8 @@ class Accounts {
                 .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
                 .requestMatchers(HttpMethod.POST, "/api/login").permitAll()
                 .requestMatchers(HttpMethod.POST, "/api/register").anonymous()
-                .requestMatchers(HttpMethod.GET, "/api/gallery-mode", "/api/holdings", "/media/**", "/api/exhibitions", "/api/exhibitions/*",
+                .requestMatchers(HttpMethod.GET, "/api/gallery-mode", "/api/lobby", "/api/lobby/surprise", "/api/holdings", "/api/holdings/*/history",
+                         "/media/**", "/api/exhibitions", "/api/exhibitions/*",
                         "/api/museums", "/api/museums/*").permitAll()
                 .requestMatchers("/api/curation/**", "/api/collection", "/api/collection/**", "/api/reports", "/api/reports/**", "/api/feedback").hasRole("MEMBER")
                 .requestMatchers(HttpMethod.PUT, "/api/museums/me").hasRole("MEMBER")

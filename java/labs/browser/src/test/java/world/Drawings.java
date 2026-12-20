@@ -63,11 +63,20 @@ final class Drawings {
     }
 
     static byte[] sunset(int n) throws IOException {
-        var image = new BufferedImage(180,120,BufferedImage.TYPE_INT_RGB);
+        // Exercise portraits, panoramas and square images on the same desk, not just equal-size tiles.
+        int width = switch (n % 5) { case 0 -> 112; case 1 -> 264; case 2 -> 154; case 3 -> 320; default -> 208; };
+        int height = 154;
+        var image = new BufferedImage(width,height,BufferedImage.TYPE_INT_RGB);
         var g = image.createGraphics();
-        g.setColor(new Color(0xe5b587 + n)); g.fillRect(0,0,180,120);
-        g.setColor(new Color(0xffedc5)); g.fillOval(20 + n%110,12 + n%36,36,36);
-        g.setColor(new Color(0x35615b)); g.fillPolygon(new int[]{0,60,116,180,180,0},new int[]{76,50,80,54,120,120},6);
+        int[] sky = {0xedba76,0x376576,0xcc6b4b,0xa5bab0,0x323c54,0xe9cb97,0x73849b};
+        g.setColor(new Color(sky[n % sky.length] + n)); g.fillRect(0,0,width,height);
+        int radius = 20 + n*13%34, x = width/4 + n*31%(width/2);
+        g.setColor(new Color(0xffedc5)); g.fillOval(x-radius,11+n*11%35,radius*2,radius*2);
+        g.setColor(new Color(n%2==0 ? 0x597b6f : 0x7d4c42));
+        g.fillPolygon(new int[]{0,width/3,width*3/5,width,width,0},new int[]{108,56+n%36,94,63,154,154},6);
+        g.setColor(new Color(n%3==0 ? 0x233241 : 0x20443f));
+        g.fillPolygon(new int[]{0,width/2,width,width,0},new int[]{96+n%37,134-n%42,82+n%43,154,154},5);
+        g.fillRect(0,145,width,9);
         g.dispose();
         return png(image);
     }

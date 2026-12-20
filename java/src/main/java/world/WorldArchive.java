@@ -18,7 +18,7 @@ final class WorldArchive {
     private static final List<String> TABLES = List.of("world_registrar", "world_member", "asset", "artifact", "collection_entry",
         "collection_time", "collection_tag", "collection_folder", "folder_entry", "exhibition", "exhibit",
         "upload_attempt", "media_job", "exhibition_revision", "curation_hint", "curation_request", "museum", "artifact_report", "moderation_action",
-        "museum_style", "pilot_feedback");
+        "museum_style", "pilot_feedback", "artifact_accession", "exhibition_opening", "collection_reflection", "museum_identity");
 
     static void run(String[] args) {
         try {

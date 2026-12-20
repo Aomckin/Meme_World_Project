@@ -20,6 +20,9 @@ class PilotHttpsTest {
             assertEquals(true,staff.evaluate("document.documentElement.scrollWidth<=innerWidth"));
             assertEquals(401,staff.request().get(SITE+"/api/holdings").status());
             assertEquals(401,staff.request().get(SITE+"/media/1/original").status());
+            for (String path : java.util.List.of("/api/lobby","/api/lobby/surprise","/api/holdings/1/history","/api/museums/river/desk")) {
+                assertEquals(401,staff.request().get(SITE+path).status());
+            }
             staff.fill("[name=username]","keeper");
             staff.fill("[name=password]",password);
             staff.click("#login-form .primary");

@@ -37,10 +37,8 @@ header { color: #fff8e7; background: var(--green); }
 .top, nav, .brand, .account, .bar, .row, .links, footer .wrap { display: flex; align-items: center; gap: 16px; }
 .top { min-height: 72px; gap: clamp(20px, 5vw, 80px); }
 .brand { font-size: 1.35rem; letter-spacing: .1em; font-weight: bold; gap: 11px; white-space: nowrap; }
-.brand small, .eyebrow, footer span, .number { letter-spacing: .14em; font: 600 .76rem/1.6 Georgia, serif; color: var(--gold); }
-.brand small { color: #e6c88d; }
-.mark { position: relative; display: block; width: 24px; height: 28px; border: 1px solid #ebcd95; border-radius: 14px 14px 0 0; }
-.mark::after { content: ""; position: absolute; inset: 6px 4px 3px; border: inherit; transform: rotate(-10deg); }
+.eyebrow, footer span, .number { letter-spacing: .14em; font: 600 .76rem/1.6 Georgia, serif; color: var(--gold); }
+#about-world { min-height: auto; padding: 0; margin-right: auto; }
 nav { align-self: stretch; gap: 28px; }
 nav button { color: #dedccc; border-bottom: 3px solid transparent; border-radius: 0; }
 nav [aria-current] { color: white; border-color: #e3b879; }
@@ -134,7 +132,6 @@ input[type=checkbox] { accent-color: var(--green); flex: none; width: 18px; heig
   .record span { grid-area: 1 / 2; }
 }
 @media (max-width: 400px) {
-  .brand small { display: none; }
   #session { padding-inline: 10px; }
   .links { gap: 10px; }
 }

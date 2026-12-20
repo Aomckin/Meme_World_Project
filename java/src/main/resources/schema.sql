@@ -205,3 +205,34 @@ CREATE TABLE IF NOT EXISTS pilot_feedback (
   INDEX feedback_owner(author,id),
   FOREIGN KEY (report_id) REFERENCES artifact_report(id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Do not invent event dates for existing holdings and exhibitions.
+CREATE TABLE IF NOT EXISTS artifact_accession (
+  artifact_id BIGINT PRIMARY KEY,
+  created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+  FOREIGN KEY (artifact_id) REFERENCES artifact(id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS exhibition_opening (
+  exhibition_id BIGINT PRIMARY KEY,
+  opened_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+  FOREIGN KEY (exhibition_id) REFERENCES exhibition(id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS collection_reflection (
+  username VARCHAR(32) NOT NULL,
+  artifact_id BIGINT NOT NULL,
+  reflection VARCHAR(500) NOT NULL,
+  PRIMARY KEY (username,artifact_id),
+  FOREIGN KEY (username,artifact_id) REFERENCES collection_entry(username,artifact_id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Cover and featured show are preferences, not grants. Recheck visibility on every read.
+CREATE TABLE IF NOT EXISTS museum_identity (
+  owner VARCHAR(32) PRIMARY KEY,
+  emblem VARCHAR(16) NOT NULL,
+  motto VARCHAR(100) NOT NULL,
+  cover_id BIGINT,
+  featured_id BIGINT,
+  FOREIGN KEY (owner) REFERENCES museum(owner) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
